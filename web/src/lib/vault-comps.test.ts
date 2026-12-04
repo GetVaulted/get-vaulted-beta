@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropOutliers, estimateValue, median, selectRecords, valueChangePct } from "./vault-comps";
+import { askingFromRecords, dropOutliers, estimateValue, median, selectRecords, valueChangePct } from "./vault-comps";
 
 const NOW = new Date("2026-12-04T12:00:00Z");
 const day = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
@@ -75,6 +75,18 @@ describe("selectRecords", () => {
   });
   it("returns nothing for an unknown grader", () => {
     expect(selectRecords(pricing, { company: "BGS", value: "9.5" })).toEqual([]);
+  });
+});
+
+describe("askingFromRecords", () => {
+  it("keeps only asking prices, newest first", () => {
+    const r = askingFromRecords([
+      { price: 50, date: day(5), listing_type: "fixed" as const },
+      { price: 999, date: day(1), listing_type: "auction" as const },
+      { price: 60, date: day(2), listing_type: "fixed" as const },
+      { price: 0, date: day(1), listing_type: "fixed" as const },
+    ]);
+    expect(r.map((c) => c.priceUsd)).toEqual([60, 50]);
   });
 });
 

@@ -136,7 +136,7 @@ export async function deleteVaultCard(accessToken: string, id: string): Promise<
 export async function fetchVaultCardComps(
   accessToken: string,
   id: string,
-): Promise<{ card: VaultCard; comps: VaultComp[]; note?: string }> {
+): Promise<{ card: VaultCard; comps: VaultComp[]; asking?: VaultComp[]; note?: string }> {
   const res = await fetchWebApiAuthed(`/api/vault/cards/${encodeURIComponent(id)}/comps`, accessToken, undefined, {
     timeoutMs: 45_000,
   });

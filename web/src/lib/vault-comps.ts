@@ -16,6 +16,17 @@ export type VaultComp = {
   imageUrl: string | null;
 };
 
+function toComp(r: CardSightPricingRecord): VaultComp {
+  return {
+    title: (r.title ?? "Sold listing").toString().slice(0, 160),
+    priceUsd: round2(r.price),
+    soldAt: r.date ?? null,
+    source: r.source ?? null,
+    url: r.url ?? null,
+    imageUrl: r.image_url ?? null,
+  };
+}
+
 export type VaultValueEstimate = {
   status: Exclude<VaultValueStatus, "pending" | "error">;
   valueUsd: number | null;
@@ -124,15 +135,17 @@ export function estimateValue(
     highUsd: round2(sorted[sorted.length - 1]),
     sampleCount: prices.length,
     lastSaleAt: newest > 0 ? new Date(newest) : null,
-    comps: window.map((r) => ({
-      title: (r.title ?? "Sold listing").toString().slice(0, 160),
-      priceUsd: round2(r.price),
-      soldAt: r.date ?? null,
-      source: r.source ?? null,
-      url: r.url ?? null,
-      imageUrl: r.image_url ?? null,
-    })),
+    comps: window.map(toComp),
   };
+}
+
+/** Buy-It-Now asking prices, shown only when a card has no completed sales. These are NOT sales. */
+export function askingFromRecords(records: CardSightPricingRecord[], max = 10): VaultComp[] {
+  return records
+    .filter((r) => r.listing_type === "fixed" && typeof r.price === "number" && Number.isFinite(r.price) && r.price > 0)
+    .sort((a, b) => recordTime(b) - recordTime(a))
+    .slice(0, max)
+    .map((r) => ({ ...toComp(r), title: (r.title ?? "Listing").toString().slice(0, 160) }));
 }
 
 /** Percent change of the new value vs the previous one; null when either is missing. */
