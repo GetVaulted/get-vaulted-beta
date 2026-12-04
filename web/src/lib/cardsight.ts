@@ -176,7 +176,7 @@ export async function getCardPricing(
   const q = new URLSearchParams();
   // "null" asks for the base card only; omit to include every parallel.
   q.set("parallel_id", opts.parallelId ?? "null");
-  q.set("period", opts.period ?? "1y");
+  q.set("period", opts.period ?? "all");
   q.set("listing_type", opts.listingType ?? "auction");
   q.set("limit", String(opts.limit ?? 25));
   return csFetch<CardSightPricingResponse>(`/v1/pricing/${encodeURIComponent(cardId)}?${q.toString()}`);
@@ -193,7 +193,7 @@ export async function getBulkPricing(
     body: JSON.stringify({
       card_ids: cardIds.slice(0, 100),
       parallel_id: opts.parallelId ?? null,
-      period: opts.period ?? "1y",
+      period: opts.period ?? "all",
       listing_type: opts.listingType ?? "auction",
       limit: opts.limit ?? 25,
     }),

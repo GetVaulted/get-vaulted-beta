@@ -26,6 +26,7 @@ export function VaultCardDetailScreen({ navigation, route }: Props) {
 
   const [card, setCard] = useState<VaultCard | null>(null);
   const [comps, setComps] = useState<VaultComp[]>([]);
+  const [asking, setAsking] = useState<VaultComp[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [qty, setQty] = useState(1);
@@ -39,6 +40,7 @@ export function VaultCardDetailScreen({ navigation, route }: Props) {
       const res = await fetchVaultCardComps(token, cardId);
       setCard(res.card);
       setComps(res.comps);
+      setAsking(res.asking ?? []);
       setNote(res.note ?? null);
       setQty(res.card.quantity);
       setPaid(res.card.purchasePriceUsd != null ? String(res.card.purchasePriceUsd) : '');
@@ -149,6 +151,32 @@ export function VaultCardDetailScreen({ navigation, route }: Props) {
               </Pressable>
             ))
           )}
+
+          {comps.length === 0 && asking.length > 0 ? (
+            <>
+              <Text style={styles.sectionTitle}>Listed for sale now</Text>
+              <Text style={styles.empty}>These are asking prices, not completed sales, so they are not counted in your vault value.</Text>
+              {asking.map((c, i) => (
+                <Pressable
+                  key={`ask-${c.url ?? c.title}-${i}`}
+                  style={styles.comp}
+                  onPress={() => (c.url ? void Linking.openURL(c.url) : undefined)}
+                  disabled={!c.url}
+                >
+                  <View style={styles.compMain}>
+                    <Text style={styles.compTitle} numberOfLines={2}>
+                      {c.title}
+                    </Text>
+                    <Text style={styles.compSub}>
+                      {shortDate(c.soldAt)}
+                      {c.source ? ` · ${c.source}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={styles.compPrice}>{money(c.priceUsd, 2)}</Text>
+                </Pressable>
+              ))}
+            </>
+          ) : null}
 
           <Text style={styles.sectionTitle}>Your copy</Text>
           <View style={styles.qtyRow}>

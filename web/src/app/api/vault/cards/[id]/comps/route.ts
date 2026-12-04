@@ -13,7 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 // Short-lived in-memory cache so reopening a card does not spend another API call. Purged by TTL, never persisted.
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const cache = new Map<string, { at: number; comps: VaultComp[] }>();
+const cache = new Map<string, { at: number; comps: VaultComp[]; asking: VaultComp[] }>();
 
 /** Recent sold comps behind this card's value. Owner only. Also refreshes the stored value. */
 export async function GET(req: Request, ctx: Ctx) {
@@ -26,18 +26,18 @@ export async function GET(req: Request, ctx: Ctx) {
 
   const hit = cache.get(card.id);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
-    return NextResponse.json({ card: toVaultCardDto(card), comps: hit.comps });
+    return NextResponse.json({ card: toVaultCardDto(card), comps: hit.comps, asking: hit.asking });
   }
   if (!isCardSightConfigured()) {
-    return NextResponse.json({ card: toVaultCardDto(card), comps: [], note: "Live comps are not turned on yet." });
+    return NextResponse.json({ card: toVaultCardDto(card), comps: [], asking: [], note: "Live comps are not turned on yet." });
   }
 
-  const { card: fresh, comps, error } = await refreshVaultCard(card);
+  const { card: fresh, comps, asking, error } = await refreshVaultCard(card);
   if (!error) {
-    cache.set(card.id, { at: Date.now(), comps });
+    cache.set(card.id, { at: Date.now(), comps, asking });
     if (cache.size > 500) {
       for (const [k, v] of cache) if (Date.now() - v.at > CACHE_TTL_MS) cache.delete(k);
     }
   }
-  return NextResponse.json({ card: toVaultCardDto(fresh), comps, ...(error ? { note: error } : {}) });
+  return NextResponse.json({ card: toVaultCardDto(fresh), comps, asking, ...(error ? { note: error } : {}) });
 }

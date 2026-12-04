@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { CardSightError, getCardPricing, type CardSightPricingResponse } from "@/lib/cardsight";
-import { estimateValue, selectRecords, type VaultComp, type VaultValueEstimate } from "@/lib/vault-comps";
+import { askingFromRecords, estimateValue, selectRecords, type VaultComp, type VaultValueEstimate } from "@/lib/vault-comps";
 
 export const MAX_VAULT_CARDS = 2000;
 export const MAX_SCANS_PER_DAY = 40;
@@ -95,19 +95,37 @@ export async function saveEstimate(card: VaultCardRow, est: VaultValueEstimate):
 }
 
 /** Prices one card now (one CardSight call). Never throws: failures leave the old value in place. */
-export async function refreshVaultCard(card: VaultCardRow): Promise<{ card: VaultCardRow; comps: VaultComp[]; error?: string }> {
+export async function refreshVaultCard(
+  card: VaultCardRow,
+): Promise<{ card: VaultCardRow; comps: VaultComp[]; asking: VaultComp[]; error?: string }> {
   try {
     const pricing = await getCardPricing(card.cardsightCardId, { parallelId: card.parallelId });
     const est = estimateForCard(pricing, card);
     const saved = await saveEstimate(card, est);
-    return { card: saved, comps: est.comps };
+
+    // No completed sales: look for current asking prices so the owner still has something to go on.
+    let asking: VaultComp[] = [];
+    if (est.status !== "ok") {
+      try {
+        const askPricing = await getCardPricing(card.cardsightCardId, {
+          parallelId: card.parallelId,
+          listingType: "fixed",
+          period: "6m",
+          limit: 15,
+        });
+        asking = askingFromRecords(selectRecords(askPricing, { company: card.gradeCompany, value: card.gradeValue }));
+      } catch {
+        // The asking-price lookup is a bonus; never fail the refresh over it.
+      }
+    }
+    return { card: saved, comps: est.comps, asking };
   } catch (e) {
     const message = e instanceof CardSightError ? e.message : "Could not refresh this value.";
     const saved = await prisma.vaultCard.update({
       where: { id: card.id },
       data: { lastCheckedAt: new Date(), valueStatus: card.lastValueUsd != null ? "ok" : "error" },
     });
-    return { card: saved, comps: [], error: message };
+    return { card: saved, comps: [], asking: [], error: message };
   }
 }
 
