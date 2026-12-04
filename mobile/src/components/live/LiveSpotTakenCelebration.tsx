@@ -25,7 +25,15 @@ type Props = {
 
 const DISPLAY_MS = SPOT_CELEBRATION_DISPLAY_MS;
 
-/** PYT/PYD spot win — full-screen hype card; mount last in the tree so it stacks above checkout modals. */
+/**
+ * PYT/PYD spot win — full-screen hype card; mount last in the tree so it stacks above checkout modals.
+ *
+ * A React Native `Modal` is its own native window: while it is up it swallows every touch and, on Android,
+ * steals focus from the chat box. Because this card plays for the whole room on every purchase, a busy break
+ * kept every viewer locked out of the screen. So only the buyer who just won (whose own checkout sheet may
+ * still be open underneath) gets the Modal; everyone else sees the same card as a plain overlay that lets
+ * taps, scrolling and typing pass straight through.
+ */
 export function LiveSpotTakenCelebration({ celebration, onDone, viewerUsername }: Props) {
   const onDoneRef = useRef(onDone);
   const shownAtRef = useRef<number | null>(null);
@@ -99,6 +107,44 @@ export function LiveSpotTakenCelebration({ celebration, onDone, viewerUsername }
   const headline = spotCelebrationHeadline(celebration.kind, { viewerIsWinner });
   const accessibilityLabel = formatSpotCelebrationAccessibility(celebration, { viewerIsWinner });
 
+  const card = (
+    <>
+      <View style={styles.glow} />
+      <Animated.View style={[styles.cardWrap, { transform: [{ scale: cardScale }] }]}>
+        <LinearGradient colors={[...LIVE_CLAIM_CTA_GRADIENT]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gradientBorder}>
+          <View style={styles.cardInner}>
+            <LiveRoomText style={styles.kicker}>{spotCelebrationKicker(celebration.kind)}</LiveRoomText>
+            <Animated.View style={{ transform: [{ scale: headlineScale }] }}>
+              <LiveRoomText style={styles.headline}>{headline}</LiveRoomText>
+            </Animated.View>
+            <LiveRoomText style={styles.label} numberOfLines={2}>
+              {celebration.label}
+            </LiveRoomText>
+            {!viewerIsWinner ? (
+              <LiveRoomText style={styles.username}>@{celebration.username}</LiveRoomText>
+            ) : null}
+            <LiveRoomText style={styles.tagline}>{spotCelebrationTagline(celebration.kind)}</LiveRoomText>
+          </View>
+        </LinearGradient>
+      </Animated.View>
+    </>
+  );
+
+  // Everyone else: a plain overlay. It never takes touches or keyboard focus.
+  if (!viewerIsWinner) {
+    return (
+      <View
+        style={[StyleSheet.absoluteFill, styles.host, styles.inlineHost]}
+        pointerEvents="none"
+        accessibilityRole="alert"
+        accessibilityLabel={accessibilityLabel}
+      >
+        {card}
+      </View>
+    );
+  }
+
+  // The winner keeps the Modal so the card stacks above their own checkout sheet.
   return (
     <Modal
       visible
@@ -115,24 +161,7 @@ export function LiveSpotTakenCelebration({ celebration, onDone, viewerUsername }
         accessibilityRole="alert"
         accessibilityLabel={accessibilityLabel}
       >
-        <View style={styles.glow} />
-        <Animated.View style={[styles.cardWrap, { transform: [{ scale: cardScale }] }]}>
-          <LinearGradient colors={[...LIVE_CLAIM_CTA_GRADIENT]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gradientBorder}>
-            <View style={styles.cardInner}>
-              <LiveRoomText style={styles.kicker}>{spotCelebrationKicker(celebration.kind)}</LiveRoomText>
-              <Animated.View style={{ transform: [{ scale: headlineScale }] }}>
-                <LiveRoomText style={styles.headline}>{headline}</LiveRoomText>
-              </Animated.View>
-              <LiveRoomText style={styles.label} numberOfLines={2}>
-                {celebration.label}
-              </LiveRoomText>
-              {!viewerIsWinner ? (
-                <LiveRoomText style={styles.username}>@{celebration.username}</LiveRoomText>
-              ) : null}
-              <LiveRoomText style={styles.tagline}>{spotCelebrationTagline(celebration.kind)}</LiveRoomText>
-            </View>
-          </LinearGradient>
-        </Animated.View>
+        {card}
       </View>
     </Modal>
   );
@@ -145,6 +174,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.overlay,
+  },
+  inlineHost: {
+    zIndex: 1000,
+    elevation: 1000,
   },
   glow: {
     position: 'absolute',
