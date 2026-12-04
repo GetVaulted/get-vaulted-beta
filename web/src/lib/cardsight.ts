@@ -63,6 +63,8 @@ export type CardSightDetection = {
   confidence: CardSightConfidence;
   card: CardSightCardDetails;
   grading?: CardSightSlabGrading;
+  /** 0 = closest card to the camera, -1 the next one back, and so on. */
+  zIndex?: number;
 };
 
 export type CardSightIdentifyResponse = {
@@ -71,6 +73,7 @@ export type CardSightIdentifyResponse = {
   detections?: CardSightDetection[];
   detectedCount?: number;
   identifiedCount?: number;
+  processingTime?: number;
   messages?: Array<{ message?: string }>;
 };
 
