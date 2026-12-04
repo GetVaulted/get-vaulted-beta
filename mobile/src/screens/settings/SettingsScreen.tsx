@@ -170,6 +170,12 @@ export function SettingsScreen({ navigation }: Props) {
           onPress={() => navigation.navigate('Watchlist')}
         />
         <SettingsRow
+          label="My Vault"
+          sub="Scan cards and track their value"
+          icon="scan-outline"
+          onPress={() => navigation.navigate('MyVault')}
+        />
+        <SettingsRow
           label="Followers & Following"
           sub="See who follows you and who you follow"
           icon="people-outline"

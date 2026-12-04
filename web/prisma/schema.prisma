@@ -756,6 +756,8 @@ model User {
   buyerRefundRequests                OrderRefundRequest[]        @relation("OrderRefundRequestBuyer")
   sellerRefundRequests               OrderRefundRequest[]        @relation("OrderRefundRequestSeller")
   watchlist                          WatchlistItem[]
+  vaultCards                         VaultCard[]
+  vaultScanLogs                      VaultScanLog[]
   messagesSent                       Message[]                   @relation("MsgSender")
   messagesRecv                       Message[]                   @relation("MsgRecipient")
   threadsAsBuyer                     MessageThread[]             @relation("ThreadBuyer")
@@ -3524,4 +3526,52 @@ model WinClipSave {
   @@unique([kind, refId])
   @@index([buyerId, momentAt])
   @@index([status, updatedAt])
+}
+
+/// Collector's personal card collection ("My Vault"). Private to the owner; values come from recent sold comps.
+model VaultCard {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cardsightCardId      String
+  cardsightSetId       String?
+  segment              String?
+  name                 String
+  setName              String?
+  releaseName          String?
+  year                 String?
+  manufacturer         String?
+  cardNumber           String?
+  parallelId           String?
+  parallelName         String?
+  gradeCompany         String?
+  gradeValue           String?
+  quantity             Int       @default(1)
+  purchasePriceUsd     Float?
+  notes                String?
+  confidence           String?
+  lastValueUsd         Float?
+  lastValueLowUsd      Float?
+  lastValueHighUsd     Float?
+  lastValueSampleCount Int       @default(0)
+  lastSaleAt           DateTime?
+  lastValueAt          DateTime?
+  lastCheckedAt        DateTime?
+  valueStatus          String    @default("pending")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([lastCheckedAt])
+}
+
+/// One row per card scan, for the per-member daily scan cap.
+model VaultScanLog {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  identifiedCount Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
