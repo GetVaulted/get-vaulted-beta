@@ -121,6 +121,18 @@ const WatchlistScreen = lazyScreen(
   () => import('../screens/account/WatchlistScreen'),
   (m) => m.WatchlistScreen,
 );
+const MyVaultScreen = lazyScreen(
+  () => import('../screens/vault/MyVaultScreen'),
+  (m) => m.MyVaultScreen,
+);
+const VaultScanScreen = lazyScreen(
+  () => import('../screens/vault/VaultScanScreen'),
+  (m) => m.VaultScanScreen,
+);
+const VaultCardDetailScreen = lazyScreen(
+  () => import('../screens/vault/VaultCardDetailScreen'),
+  (m) => m.VaultCardDetailScreen,
+);
 const MarketplaceCheckoutScreen = lazyScreen(
   () => import('../screens/marketplace/MarketplaceCheckoutScreen'),
   (m) => m.MarketplaceCheckoutScreen,
@@ -367,6 +379,9 @@ export function RootNavigator() {
           <Stack.Screen name="WinClips" component={WinClipsScreen} />
           <Stack.Screen name="BuyerLayaways" component={BuyerLayawaysScreen} />
           <Stack.Screen name="Watchlist" component={WatchlistScreen} />
+          <Stack.Screen name="MyVault" component={MyVaultScreen} />
+          <Stack.Screen name="VaultScan" component={VaultScanScreen} />
+          <Stack.Screen name="VaultCardDetail" component={VaultCardDetailScreen} />
           <Stack.Screen name="SellerLayaways" component={SellerLayawaysScreen} />
           <Stack.Screen name="SellerLayawayDetail" component={SellerLayawayDetailScreen} />
           <Stack.Screen name="SellerOrderDetail" component={SellerOrderDetailScreen} />

@@ -114,6 +114,9 @@ export type RootStackParamList = {
   WinClips: undefined;
   BuyerLayaways: undefined;
   Watchlist: undefined;
+  MyVault: undefined;
+  VaultScan: undefined;
+  VaultCardDetail: { cardId: string };
   SellerLayaways: { filter?: 'active' | 'ready' | 'overdue' } | undefined;
   SellerLayawayDetail: { layawayId: string };
   SellerOrderDetail: { orderId: string };
