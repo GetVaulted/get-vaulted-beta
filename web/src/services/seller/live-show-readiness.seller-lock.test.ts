@@ -14,7 +14,10 @@ vi.mock("@/lib/seller-shipping-readiness", () => ({
 vi.mock("@/lib/shippo", () => ({ isShippoConfigured: () => true }));
 vi.mock("@/lib/seller-approval", () => ({ getSellerApprovalIssue: vi.fn().mockResolvedValue(null) }));
 vi.mock("@/lib/stripe", () => ({ isStripeConfigured: () => true }));
-vi.mock("@/lib/paypal", () => ({ isPayPalSellerPayoutsEnabled: () => false }));
+vi.mock("@/lib/paypal", () => ({
+  isPayPalSellerPayoutsEnabled: () => false,
+  isPayPalSellerSelectionEnabled: () => false,
+}));
 vi.mock("@/lib/stripe-connect-status-response", () => ({ parseRequirementsDue: () => null }));
 vi.mock("@/lib/stripe-payout-submitted", () => ({ isStripePayoutSetupSubmitted: () => true }));
 

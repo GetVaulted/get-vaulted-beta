@@ -14,7 +14,7 @@ import { hasCompleteSellerShipFrom, sellerNeedsShipFromPhoneOnly } from "@/lib/s
 import { isShippoConfigured } from "@/lib/shippo";
 import { getSellerApprovalIssue } from "@/lib/seller-approval";
 import { isStripeConfigured } from "@/lib/stripe";
-import { isPayPalSellerPayoutsEnabled } from "@/lib/paypal";
+import { isPayPalSellerSelectionEnabled } from "@/lib/paypal";
 import { parseRequirementsDue } from "@/lib/stripe-connect-status-response";
 import { isStripePayoutSetupSubmitted } from "@/lib/stripe-payout-submitted";
 
@@ -101,7 +101,7 @@ export async function getSellerLiveReadiness(
         stripeChargesEnabled: false,
         stripePayoutSubmitted: false,
         paypalPayoutReady: false,
-        paypalSellerPayoutsEnabled: isPayPalSellerPayoutsEnabled(),
+        paypalSellerPayoutsEnabled: isPayPalSellerSelectionEnabled(),
         preferredSellerPayoutProcessor: "STRIPE",
         hasShippoConfigured: isShippoConfigured(),
         hasShipFromAddress: false,
@@ -168,7 +168,7 @@ export async function getSellerLiveReadiness(
     stripeChargesEnabled,
     stripePayoutSubmitted,
     paypalPayoutReady,
-    paypalSellerPayoutsEnabled: isPayPalSellerPayoutsEnabled(),
+    paypalSellerPayoutsEnabled: isPayPalSellerSelectionEnabled(),
     preferredSellerPayoutProcessor: preferred,
     hasShippoConfigured,
     hasShipFromAddress,

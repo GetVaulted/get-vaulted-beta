@@ -179,10 +179,12 @@ export function SellerSetupWizardScreen({ navigation }: Props) {
         if (fromReadiness) setPaypalEnabled(true);
         return;
       }
-      setPaypalEnabled(pref.paypalSellerPayoutsEnabled === true || fromReadiness);
+      // PayPal is "coming soon": a saved PayPal preference must not steer (or satisfy) the payout step.
+      const paypalOn = pref.paypalSellerPayoutsEnabled === true || fromReadiness;
+      setPaypalEnabled(paypalOn);
       setPaypalEmail(pref.paypalPayoutEmail ?? '');
-      setPaypalReady(Boolean(pref.paypalPayoutVerifiedAt));
-      if (pref.preferredSellerPayoutProcessor === 'PAYPAL' || pref.paypalPayoutVerifiedAt) {
+      setPaypalReady(paypalOn && Boolean(pref.paypalPayoutVerifiedAt));
+      if (paypalOn && (pref.preferredSellerPayoutProcessor === 'PAYPAL' || pref.paypalPayoutVerifiedAt)) {
         setPayoutRail('PAYPAL');
       }
     })();
@@ -207,8 +209,10 @@ export function SellerSetupWizardScreen({ navigation }: Props) {
           return false;
         }
         setPaypalEmail(res.data.paypalPayoutEmail ?? '');
-        setPaypalReady(Boolean(res.data.paypalPayoutVerifiedAt));
-        if (res.data.preferredSellerPayoutProcessor === 'PAYPAL') setPayoutRail('PAYPAL');
+        setPaypalReady(res.data.paypalSellerPayoutsEnabled === true && Boolean(res.data.paypalPayoutVerifiedAt));
+        if (res.data.paypalSellerPayoutsEnabled === true && res.data.preferredSellerPayoutProcessor === 'PAYPAL') {
+          setPayoutRail('PAYPAL');
+        }
         if (res.data.preferredSellerPayoutProcessor === 'STRIPE') setPayoutRail('STRIPE');
         await setup.refetchSilent();
         return true;

@@ -21,6 +21,20 @@ export function isPayPalSellerPayoutsEnabled(): boolean {
   return paypalCredentialsConfigured();
 }
 
+/**
+ * Whether PayPal can be chosen as a seller payout method for NEW sales ("coming soon" while off).
+ *
+ * Deliberately separate from {@link isPayPalSellerPayoutsEnabled}: that one controls whether we can
+ * still PAY OUT through PayPal (releasing orders already tagged PAYPAL, the reconcile cron), and must
+ * stay on until everything already owed on the PayPal rail has been paid. This one only decides which
+ * rail new orders use and what sellers can pick.
+ *
+ * OFF by default. Set PAYPAL_SELLER_SELECTION_ENABLED=true (and redeploy) to bring PayPal back.
+ */
+export function isPayPalSellerSelectionEnabled(): boolean {
+  return process.env.PAYPAL_SELLER_SELECTION_ENABLED === "true" && isPayPalSellerPayoutsEnabled();
+}
+
 /** Create a single-item PayPal payout to a seller email. Idempotent via sender_batch_id. */
 export async function createSellerPayPalPayout(args: {
   orderId: string;

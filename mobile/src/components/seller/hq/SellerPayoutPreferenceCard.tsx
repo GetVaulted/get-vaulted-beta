@@ -13,6 +13,7 @@ import {
   updateSellerPayoutPreference,
   type SellerPayoutPreferenceDTO,
 } from '../../../api/sellerPayoutPreferenceRepository';
+import { openSellerSetup } from '../../../navigation/openSellerSetup';
 import { colors, radii, spacing } from '../../../theme';
 import { hq } from './hqStyles';
 import { StudioSection } from './SellerStudioUI';
@@ -94,8 +95,11 @@ export function SellerPayoutPreferenceCard({ accessToken }: { accessToken: strin
     ) : null;
   }
 
-  const stripeSelected = data.preferredSellerPayoutProcessor === 'STRIPE';
-  const paypalSelected = data.preferredSellerPayoutProcessor === 'PAYPAL';
+  // PayPal is "coming soon": it can't be picked, and new sales pay out through Stripe.
+  const paypalOff = !data.paypalSellerPayoutsEnabled;
+  const stripeSelected = data.preferredSellerPayoutProcessor === 'STRIPE' || paypalOff;
+  const paypalSelected = data.preferredSellerPayoutProcessor === 'PAYPAL' && !paypalOff;
+  const needsStripePrompt = paypalOff && data.preferredSellerPayoutProcessor === 'PAYPAL';
 
   return (
     <StudioSection
@@ -103,6 +107,22 @@ export function SellerPayoutPreferenceCard({ accessToken }: { accessToken: strin
       subtitle="Buyers still pay with card/wallet. Choose how you receive seller earnings."
     >
       <View style={[styles.card, hq.goldCard]}>
+        {needsStripePrompt ? (
+          <View style={styles.noticeCard}>
+            <Text style={styles.noticeTitle}>PayPal payouts are paused for now</Text>
+            <Text style={styles.noticeBody}>
+              {data.stripeOnboardingComplete
+                ? 'New sales now pay out to your Stripe account. '
+                : 'You have PayPal selected. To keep listing and selling, connect Stripe payouts. '}
+              Anything already owed to you on PayPal will still be sent to your PayPal email.
+            </Text>
+            {!data.stripeOnboardingComplete ? (
+              <Pressable onPress={() => openSellerSetup()} style={styles.noticeBtn} hitSlop={6}>
+                <Text style={styles.noticeBtnTxt}>Connect Stripe</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         <View style={styles.choiceRow}>
           <Pressable
             disabled={busy}
@@ -144,7 +164,7 @@ export function SellerPayoutPreferenceCard({ accessToken }: { accessToken: strin
                 ? data.paypalPayoutVerifiedAt
                   ? 'Verified email ready'
                   : 'Add & verify PayPal email'
-                : 'Not enabled yet'}
+                : 'Coming soon'}
             </Text>
           </Pressable>
         </View>
@@ -271,6 +291,27 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(6,78,59,0.35)',
   },
   verifyBtnTxt: { color: '#A7F3D0', fontSize: 12, fontWeight: '700' },
+  noticeCard: {
+    gap: 6,
+    padding: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: 'rgba(251,191,36,0.35)',
+    backgroundColor: 'rgba(120,53,15,0.3)',
+  },
+  noticeTitle: { color: '#FDE68A', fontSize: 12, fontWeight: '700' },
+  noticeBody: { color: 'rgba(254,243,199,0.85)', fontSize: 11, lineHeight: 15 },
+  noticeBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 2,
+    paddingVertical: 8,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: 'rgba(252,211,77,0.45)',
+    backgroundColor: 'rgba(251,191,36,0.15)',
+  },
+  noticeBtnTxt: { color: '#FDE68A', fontSize: 12, fontWeight: '700' },
   errorTxt: { color: '#FCA5A5', fontSize: 12 },
   savedTxt: { color: '#A7F3D0', fontSize: 12 },
   retryTxt: { color: colors.gold, fontSize: 12, fontWeight: '700' },
