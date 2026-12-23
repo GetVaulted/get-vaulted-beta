@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { SellerPayoutProcessor } from "@/generated/prisma/enums";
 import { resolveAccountSellerUserId } from "@/lib/resolve-account-seller-user";
 import { prisma } from "@/lib/prisma";
-import { isPayPalSellerPayoutsEnabled } from "@/lib/paypal";
+import { isPayPalSellerSelectionEnabled } from "@/lib/paypal";
 import {
   normalizePayPalPayoutEmail,
   sellerPayoutRailSelect,
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
   if (!user) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   return NextResponse.json({
-    paypalSellerPayoutsEnabled: isPayPalSellerPayoutsEnabled(),
+    paypalSellerPayoutsEnabled: isPayPalSellerSelectionEnabled(),
     preferredSellerPayoutProcessor: user.preferredSellerPayoutProcessor,
     paypalPayoutEmail: user.paypalPayoutEmail,
     paypalPayoutVerifiedAt: user.paypalPayoutVerifiedAt?.toISOString() ?? null,
@@ -66,9 +66,12 @@ export async function PATCH(req: Request) {
     if (pref !== "STRIPE" && pref !== "PAYPAL") {
       return NextResponse.json({ error: "Invalid payout processor" }, { status: 400 });
     }
-    if (pref === "PAYPAL" && !isPayPalSellerPayoutsEnabled()) {
+    if (pref === "PAYPAL" && !isPayPalSellerSelectionEnabled()) {
       return NextResponse.json(
-        { error: "PayPal seller payouts are not enabled on this environment." },
+        {
+          error: "PayPal payouts are coming soon. Connect Stripe to get paid for now.",
+          code: "PAYPAL_COMING_SOON",
+        },
         { status: 403 },
       );
     }
@@ -124,7 +127,7 @@ export async function PATCH(req: Request) {
   });
 
   return NextResponse.json({
-    paypalSellerPayoutsEnabled: isPayPalSellerPayoutsEnabled(),
+    paypalSellerPayoutsEnabled: isPayPalSellerSelectionEnabled(),
     preferredSellerPayoutProcessor: updated.preferredSellerPayoutProcessor,
     paypalPayoutEmail: updated.paypalPayoutEmail,
     paypalPayoutVerifiedAt: updated.paypalPayoutVerifiedAt?.toISOString() ?? null,

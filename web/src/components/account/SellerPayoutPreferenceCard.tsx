@@ -66,6 +66,11 @@ export function SellerPayoutPreferenceCard() {
     );
   }
 
+  // PayPal is "coming soon": it can't be picked, and new sales pay out through Stripe.
+  const paypalOff = !data.paypalSellerPayoutsEnabled;
+  const stripeActive = data.preferredSellerPayoutProcessor === "STRIPE" || paypalOff;
+  const needsStripePrompt = paypalOff && data.preferredSellerPayoutProcessor === "PAYPAL";
+
   return (
     <div className="rounded-xl border border-white/[0.08] bg-black/30 p-4 sm:p-5">
       <h3 className="text-sm font-bold text-zinc-100">Payout method</h3>
@@ -74,13 +79,36 @@ export function SellerPayoutPreferenceCard() {
         transfers at sale; PayPal pays out after your payout tier releases the order.
       </p>
 
+      {needsStripePrompt ? (
+        <div
+          role="status"
+          className="mt-4 rounded-lg border border-amber-400/30 bg-amber-950/30 p-3 text-xs leading-relaxed text-amber-100"
+        >
+          <p className="font-semibold">PayPal payouts are paused for now</p>
+          <p className="mt-1 text-amber-100/80">
+            {data.stripeOnboardingComplete
+              ? "New sales now pay out to your Stripe account."
+              : "You have PayPal selected. To keep listing and selling, connect Stripe payouts."}{" "}
+            Anything already owed to you on PayPal will still be sent to your PayPal email.
+          </p>
+          {!data.stripeOnboardingComplete ? (
+            <a
+              href="/account/seller/setup"
+              className="mt-2 inline-block rounded-lg border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-400/25"
+            >
+              Connect Stripe
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
           disabled={busy}
           onClick={() => void patch({ preferredSellerPayoutProcessor: "STRIPE" })}
           className={`min-w-[160px] flex-1 rounded-lg border px-3 py-2 text-left text-xs font-semibold ${
-            data.preferredSellerPayoutProcessor === "STRIPE"
+            stripeActive
               ? "border-gold-bright/50 bg-gold-bright/10 text-gold-bright"
               : "border-white/10 text-zinc-300 hover:border-white/25"
           }`}
@@ -95,10 +123,10 @@ export function SellerPayoutPreferenceCard() {
           disabled={busy || !data.paypalSellerPayoutsEnabled}
           onClick={() => void patch({ preferredSellerPayoutProcessor: "PAYPAL" })}
           className={`min-w-[160px] flex-1 rounded-lg border px-3 py-2 text-left text-xs font-semibold ${
-            data.preferredSellerPayoutProcessor === "PAYPAL"
+            data.preferredSellerPayoutProcessor === "PAYPAL" && !paypalOff
               ? "border-gold-bright/50 bg-gold-bright/10 text-gold-bright"
               : "border-white/10 text-zinc-300 hover:border-white/25"
-          } disabled:opacity-40`}
+          } disabled:cursor-not-allowed disabled:opacity-40`}
         >
           PayPal
           <span className="mt-0.5 block font-normal text-zinc-500">
@@ -106,7 +134,7 @@ export function SellerPayoutPreferenceCard() {
               ? data.paypalPayoutVerifiedAt
                 ? "Verified email ready"
                 : "Add & verify PayPal email"
-              : "Not enabled yet"}
+              : "Coming soon"}
           </span>
         </button>
       </div>

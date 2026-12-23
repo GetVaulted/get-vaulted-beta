@@ -160,9 +160,11 @@ export function SellerSetupWizard() {
           if (typeof pref.paypalSellerPayoutsEnabled === "boolean") {
             setPaypalEnabled(pref.paypalSellerPayoutsEnabled);
           }
-          if (pref.preferredSellerPayoutProcessor === "PAYPAL") setPayoutRail("PAYPAL");
+          // PayPal is "coming soon": a saved PayPal preference must not steer (or satisfy) the payout step.
+          const paypalOn = pref.paypalSellerPayoutsEnabled === true;
+          if (paypalOn && pref.preferredSellerPayoutProcessor === "PAYPAL") setPayoutRail("PAYPAL");
           setPaypalEmail(pref.paypalPayoutEmail ?? "");
-          setPaypalReady(Boolean(pref.paypalPayoutVerifiedAt));
+          setPaypalReady(paypalOn && Boolean(pref.paypalPayoutVerifiedAt));
         }
       } catch {
         /* email/preference optional — chooser still uses readiness flag above */

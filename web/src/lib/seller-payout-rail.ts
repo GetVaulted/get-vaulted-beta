@@ -1,5 +1,5 @@
 import type { SellerPayoutProcessor } from "@/generated/prisma/client";
-import { isPayPalSellerPayoutsEnabled } from "@/lib/paypal";
+import { isPayPalSellerSelectionEnabled } from "@/lib/paypal";
 import { isStripeConfigured } from "@/lib/stripe";
 
 export type SellerPayoutRailSnapshot = {
@@ -10,13 +10,17 @@ export type SellerPayoutRailSnapshot = {
   paypalPayoutVerifiedAt: Date | null;
 };
 
-/** Effective rail: PayPal only when feature flag is on and seller chose PAYPAL. */
+/**
+ * Effective rail for NEW sales: PayPal only when PayPal selection is enabled and the seller chose PAYPAL.
+ * While PayPal is "coming soon", everyone resolves to STRIPE. Orders already tagged PAYPAL keep their own
+ * `sellerPayoutProcessor` and are still paid out through the PayPal rail.
+ */
 export function effectiveSellerPayoutProcessor(
   seller: Pick<SellerPayoutRailSnapshot, "preferredSellerPayoutProcessor">,
 ): SellerPayoutProcessor {
   if (
     seller.preferredSellerPayoutProcessor === "PAYPAL" &&
-    isPayPalSellerPayoutsEnabled()
+    isPayPalSellerSelectionEnabled()
   ) {
     return "PAYPAL";
   }
