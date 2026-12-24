@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import type { LiveGiveawayDTO } from "@/lib/live-giveaway";
+import { GiveawayEntrantList } from "@/components/break-host/vault/GiveawayEntrantList";
 import { GiveawayTimerBadge } from "@/components/live-auction/GiveawayTimerBadge";
 
 function statusLabel(status: LiveGiveawayDTO["status"]) {
@@ -48,6 +50,7 @@ export function VaultGiveawayLane({
   onTimerExpired,
 }: VaultGiveawayLaneProps) {
   const rows = giveaways.filter((g) => g.kind === kind);
+  const [entrantsOpenId, setEntrantsOpenId] = useState<string | null>(null);
 
   const addBtnClass = lineup
     ? "rounded-lg border border-emerald-400/25 bg-emerald-500/10 py-1.5 text-[9px] font-black uppercase tracking-wide text-emerald-100 hover:bg-emerald-500/18"
@@ -128,6 +131,16 @@ export function VaultGiveawayLane({
                 </div>
               </div>
               <div className="mt-2 flex flex-wrap gap-1">
+                {g.entryCount > 0 ? (
+                  <button
+                    type="button"
+                    aria-expanded={entrantsOpenId === g.id}
+                    onClick={() => setEntrantsOpenId((cur) => (cur === g.id ? null : g.id))}
+                    className="rounded-md border border-white/12 bg-white/[0.05] px-2 py-1 text-[8px] font-black uppercase tracking-wide text-zinc-200"
+                  >
+                    {entrantsOpenId === g.id ? "Hide entrants" : `Entrants (${g.entryCount})`}
+                  </button>
+                ) : null}
                 {g.status === "draft" ? (
                   <button
                     type="button"
@@ -189,6 +202,9 @@ export function VaultGiveawayLane({
                   </button>
                 ) : null}
               </div>
+              {entrantsOpenId === g.id ? (
+                <GiveawayEntrantList liveRoomId={g.liveRoomId} giveawayId={g.id} kind={kind} refreshKey={g.entryCount} />
+              ) : null}
             </div>
           );
         })}

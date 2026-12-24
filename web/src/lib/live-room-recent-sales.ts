@@ -209,7 +209,14 @@ function mapVariantPurchase(
 /**
  * Orders and break-spot checkouts tied to this live room (listing queue + shipping session + spots).
  */
-export async function fetchHostRecentSales(liveRoomId: string, sellerId: string): Promise<HostRecentSaleRowDTO[]> {
+export async function fetchHostRecentSales(
+  liveRoomId: string,
+  sellerId: string,
+  opts?: { limit?: number },
+): Promise<HostRecentSaleRowDTO[]> {
+  // Default (the console's live feed) stays at the newest 25; the orders popup asks for the whole show.
+  const limit = Math.max(1, Math.floor(opts?.limit ?? 25));
+  const take = Math.max(50, limit);
   try {
     const { reconcileLiveRoomPendingVariantPurchases } = await import("@/lib/live-payment-pipeline");
     await reconcileLiveRoomPendingVariantPurchases(liveRoomId);
@@ -234,7 +241,7 @@ export async function fetchHostRecentSales(liveRoomId: string, sellerId: string)
             listing: { select: { title: true } },
           },
           orderBy: { updatedAt: "desc" },
-          take: 50,
+          take,
         })
       : Promise.resolve([] as OrderWithBuyer[]),
     prisma.order.findMany({
@@ -247,7 +254,7 @@ export async function fetchHostRecentSales(liveRoomId: string, sellerId: string)
         listing: { select: { title: true } },
       },
       orderBy: { updatedAt: "desc" },
-      take: 50,
+      take,
     }),
     fulfillmentOrderIds.length
       ? prisma.order.findMany({
@@ -257,7 +264,7 @@ export async function fetchHostRecentSales(liveRoomId: string, sellerId: string)
             listing: { select: { title: true } },
           },
           orderBy: { updatedAt: "desc" },
-          take: 50,
+          take,
         })
       : Promise.resolve([] as OrderWithBuyer[]),
     prisma.breakSpot.findMany({
@@ -267,7 +274,7 @@ export async function fetchHostRecentSales(liveRoomId: string, sellerId: string)
       },
       include: { user: { select: { username: true } } },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take,
     }),
     prisma.liveItemVariantPurchase.findMany({
       where: { liveRoomId, paymentStatus: { in: ["paid", "failed", "pending_payment"] } },
@@ -281,13 +288,13 @@ export async function fetchHostRecentSales(liveRoomId: string, sellerId: string)
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take,
     }),
     prisma.liveGiveaway.findMany({
       where: { liveRoomId, status: "drawn", winnerUserId: { not: null } },
       include: { winnerUser: { select: { username: true } } },
       orderBy: { drawnAt: "desc" },
-      take: 50,
+      take,
     }),
   ]);
 
@@ -375,5 +382,5 @@ export async function fetchHostRecentSales(liveRoomId: string, sellerId: string)
   }
 
   rows.sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
-  return rows.slice(0, 25);
+  return rows.slice(0, limit);
 }

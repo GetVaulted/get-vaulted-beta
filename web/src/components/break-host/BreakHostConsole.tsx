@@ -40,6 +40,8 @@ import { LiveHostRoomGovernance } from "@/components/trust/LiveHostRoomGovernanc
 import { LiveShowSalesTile } from "@/components/break-host/LiveShowSalesTile";
 import { HostAddSupplementalModal } from "@/components/break-host/HostAddSupplementalModal";
 import { HostShowNotesModal } from "@/components/break-host/HostShowNotesModal";
+import { HostOrdersModal } from "@/components/break-host/HostOrdersModal";
+import { HostMoveSoldSpotsModal } from "@/components/break-host/HostMoveSoldSpotsModal";
 import { HostEditBreakSpotsModal, variantItemForSpotEditor } from "@/components/break-host/HostEditBreakSpotsModal";
 import {
   HostEditLotPricingModal,
@@ -104,6 +106,8 @@ import {
   importLiveRoomItemsFromRoom,
   manualAssignLiveItemVariant,
   changeLiveVariantBuyer,
+  restoreLiveItemVariant,
+  retireLiveItemVariant,
   patchLiveItemVariants,
   patchLiveRoomAction,
   patchLiveRoomItemStatus,
@@ -313,6 +317,8 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
   const [queueAddModal, setQueueAddModal] = useState<SellerQueueAddModalMode>(null);
   const [obsSetupModalOpen, setObsSetupModalOpen] = useState(false);
   const [showNotesModalOpen, setShowNotesModalOpen] = useState(false);
+  const [ordersModalOpen, setOrdersModalOpen] = useState(false);
+  const [moveSpotsOpen, setMoveSpotsOpen] = useState(false);
   // Seller can close the go-live camera/mic setup panel to see the stage/queue behind it
   // before they are ready, then reopen it from the action bar's "Camera setup" button.
   const [goLiveSetupDismissed, setGoLiveSetupDismissed] = useState(false);
@@ -2587,6 +2593,30 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
     return { ok: true };
   };
 
+  const handleRetireVariant = async (variantId: string): Promise<{ ok: boolean; error?: string }> => {
+    const itemId = variantSpotEditItem?.id;
+    if (!itemId) return { ok: false, error: "No lot selected." };
+    const res = await retireLiveItemVariant(roomId, itemId, variantId);
+    if (!res.ok) return { ok: false, error: res.error };
+    await load();
+    router.refresh();
+    const label = typeof res.data.label === "string" && res.data.label.trim() ? res.data.label.trim() : "Team";
+    setToast(`${label} is unavailable. No sale was recorded.`);
+    return { ok: true };
+  };
+
+  const handleRestoreVariant = async (variantId: string): Promise<{ ok: boolean; error?: string }> => {
+    const itemId = variantSpotEditItem?.id;
+    if (!itemId) return { ok: false, error: "No lot selected." };
+    const res = await restoreLiveItemVariant(roomId, itemId, variantId);
+    if (!res.ok) return { ok: false, error: res.error };
+    await load();
+    router.refresh();
+    const label = typeof res.data.label === "string" && res.data.label.trim() ? res.data.label.trim() : "Team";
+    setToast(`${label} is back on the board.`);
+    return { ok: true };
+  };
+
   const handlePinLiveVariant = async (variantId: string) => {
     const itemId = activeBoardRow?.item.id;
     const variants = activeBoardRow?.item.variants;
@@ -2978,6 +3008,8 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
           viewerCount={viewerCount}
           liteMode={webcamBroadcast.liteMode}
           onToggleLiteMode={webcamBroadcast.setLiteMode}
+          micMuted={webcamBroadcast.micMuted}
+          onToggleMic={webcamBroadcast.setMicMuted}
         />
       }
       kpis={
@@ -2991,6 +3023,7 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
           connectionOk={realtimeConnectionStatus === "Connected"}
           roomEnergyScore={roomEnergy.score}
           roomEnergyLevel={roomEnergy.level}
+          onOrdersClick={() => setOrdersModalOpen(true)}
         />
       }
       renderVideo={(expanded) => (
@@ -3022,15 +3055,26 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
       chat={hostLiveChatPanel}
       nowSelling={hostDesktopItemOverlay}
       centerActions={
-        isBreak ? (
-          <TeamBoardChromeButton
-            league={teamBoardData?.state.league ?? "nba"}
-            tileCount={teamBoardData?.teams.length}
-            boardVisible={hostTeamBoardOpen}
-            disabled={!teamBoardData?.teams.length}
-            onPress={toggleHostTeamBoardPanel}
-          />
-        ) : undefined
+        <>
+          {isBreak ? (
+            <TeamBoardChromeButton
+              league={teamBoardData?.state.league ?? "nba"}
+              tileCount={teamBoardData?.teams.length}
+              boardVisible={hostTeamBoardOpen}
+              disabled={!teamBoardData?.teams.length}
+              onPress={toggleHostTeamBoardPanel}
+            />
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setMoveSpotsOpen(true)}
+            disabled={room.status === "ended"}
+            title="Bring sold spots over from a show that already ended"
+            className="inline-flex h-7 items-center justify-center rounded-lg border border-white/20 bg-black/70 px-2 text-[10px] font-bold uppercase tracking-wide text-zinc-100 backdrop-blur hover:bg-white/10 disabled:opacity-40"
+          >
+            Move sold spots
+          </button>
+        </>
       }
       teamBoard={
         hostTeamBoardOpen ? (
@@ -3072,12 +3116,12 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
       lineup={hostInventoryRail}
       tiles={
         <>
-          <HostRecentSalesTile rows={data.recentSales ?? []} maxRows={5} />
+          <HostRecentSalesTile rows={data.recentSales ?? []} maxRows={5} liveRoomId={roomId} onFeePaid={() => void load()} />
           <LiveShowFeeTierTile tier={data.feeTier ?? null} summary={data.sellerSummary ?? null} />
           <LiveShowShippingPanel liveRoomId={roomId} compact />
-          <LiveHostRoomGovernance {...commandCenterProps.roomGovernance} liveRoomId={roomId} />
         </>
       }
+      moderation={<LiveHostRoomGovernance {...commandCenterProps.roomGovernance} liveRoomId={roomId} />}
     />
   );
 
@@ -3182,6 +3226,8 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
             viewerCount={viewerCount}
             liteMode={webcamBroadcast.liteMode}
             onToggleLiteMode={webcamBroadcast.setLiteMode}
+          micMuted={webcamBroadcast.micMuted}
+          onToggleMic={webcamBroadcast.setMicMuted}
           />
           <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,22vw)_minmax(0,1fr)_minmax(300px,24vw)]">
             <aside className="flex min-h-0 flex-col overflow-hidden border-r border-white/[0.08] bg-zinc-950/95">
@@ -3270,6 +3316,8 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
             viewerCount={viewerCount}
             liteMode={webcamBroadcast.liteMode}
             onToggleLiteMode={webcamBroadcast.setLiteMode}
+          micMuted={webcamBroadcast.micMuted}
+          onToggleMic={webcamBroadcast.setMicMuted}
           />
           <VaultHostAnnouncements variant="mobileOverlay" />
           <div className="relative min-h-0 flex-1">
@@ -3309,7 +3357,7 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
             loading={!data.sellerSummary && !sellerSummaryRefreshError}
             refreshError={sellerSummaryRefreshError}
           />
-          <HostRecentSalesTile rows={data.recentSales ?? []} maxRows={8} />
+          <HostRecentSalesTile rows={data.recentSales ?? []} maxRows={8} liveRoomId={roomId} onFeePaid={() => void load()} />
           <div className="hidden min-[1024px]:block">
             <SellerConsoleStatsPanel
               viewerCount={viewerCount}
@@ -3444,6 +3492,18 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
         </div>
       ) : null}
 
+      <HostOrdersModal open={ordersModalOpen} onClose={() => setOrdersModalOpen(false)} roomId={roomId} />
+
+      <HostMoveSoldSpotsModal
+        open={moveSpotsOpen}
+        onClose={() => setMoveSpotsOpen(false)}
+        roomId={roomId}
+        onMoved={({ items, sourceTitle }) => {
+          setToast(`Moved ${items} lot${items === 1 ? "" : "s"}${sourceTitle ? ` from “${sourceTitle}”` : ""} into this show.`);
+          void load();
+        }}
+      />
+
       <HostShowNotesModal
         open={showNotesModalOpen}
         onClose={() => setShowNotesModalOpen(false)}
@@ -3481,6 +3541,8 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
         onClose={() => setVariantSpotEditOpen(false)}
         onSave={(itemId, updates) => void handleSaveVariantSpots(itemId, updates)}
         onChangeBuyer={handleChangeVariantBuyer}
+        onRetire={handleRetireVariant}
+        onRestore={handleRestoreVariant}
       />
 
       <HostEditLotPricingModal

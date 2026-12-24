@@ -1,47 +1,67 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useState } from "react";
+import {
+  HostDashboardLayoutClassic,
+  type HostDashboardLayoutProps,
+} from "@/components/break-host/HostDashboardLayoutClassic";
 
-type Props = {
-  /** Top control bar (Go Live / Pause / Stop, share, OBS, …). */
-  actionBar: ReactNode;
-  /** Headline numbers strip. */
-  kpis: ReactNode;
-  /**
-   * The stream video. Called with `expanded` so the caller can strip overlays/chrome for the small
-   * corner tile and restore them when expanded. Rendered in the SAME tree position in both states
-   * (only the wrapper's CSS changes) so the live video never remounts or reconnects on toggle.
-   */
-  renderVideo: (expanded: boolean) => ReactNode;
-  /** Small buttons shown on the video tile (mute, notes, …). */
-  videoTools?: ReactNode;
-  chat: ReactNode;
-  /** The "now selling" card with start/end/pin/next controls. */
-  nowSelling: ReactNode;
-  /** Optional team board panel (only passed while the host has it open). */
-  teamBoard?: ReactNode;
-  /** Extra center-column controls (e.g. team board toggle). */
-  centerActions?: ReactNode;
-  lineup: ReactNode;
-  /** Bottom tiles: recent sales, fee tier, shipping, moderation. */
-  tiles: ReactNode;
-  /** Modals/panels that must NOT live inside the small video tile (e.g. Go Live camera check). */
-  overlays?: ReactNode;
-};
+export type { HostDashboardLayoutProps };
 
-/** The stage is laid out at a normal 9:16 size, then scaled down to fit the corner tile. */
-const STAGE_W = 405;
-const STAGE_H = 720;
+const VIEW_STORAGE_KEY = "gv.hostConsole.layout";
+type ConsoleView = "studio" | "classic";
 
-const LEFT_W = "320px";
-const RIGHT_W = "340px";
+function readStoredView(): ConsoleView {
+  try {
+    return window.localStorage.getItem(VIEW_STORAGE_KEY) === "classic" ? "classic" : "studio";
+  } catch {
+    return "studio";
+  }
+}
+
+type StudioTab = "chat" | "insights";
 
 /**
- * PC host console as a dashboard: stats on top, a small video tile in the top-left that expands to
- * check the picture and shrinks back, "now selling" controls in the middle, lineup on the right.
- * Desktop only (the caller renders this at >= 1024px); phones/tablets keep the existing layout.
+ * PC host console, laid out like TikTok LIVE Studio:
+ *   top     — controls (Go Live / Pause / Stop, share, OBS …) and a one-line stats strip
+ *   left    — "Now selling" controls pinned above the lineup
+ *   centre  — big vertical live preview with a control bar under it
+ *   right   — live chat, with a tab for show insights (sales, fees, shipping, moderation)
+ *
+ * It only rearranges the same slots the classic layout renders, so every control keeps working.
+ * The classic layout stays one click away ("Classic view") and the choice is remembered per browser.
  */
-export function HostDashboardLayout({
+export function HostDashboardLayout(props: HostDashboardLayoutProps) {
+  const [view, setView] = useState<ConsoleView>(() => (typeof window === "undefined" ? "studio" : readStoredView()));
+
+  const switchView = useCallback((next: ConsoleView) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      /* private mode etc. — the choice just won't persist */
+    }
+  }, []);
+
+  if (view === "classic") {
+    return (
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <HostDashboardLayoutClassic {...props} />
+        <button
+          type="button"
+          onClick={() => switchView("studio")}
+          className="absolute bottom-3 right-3 z-[80] rounded-full border border-white/15 bg-black/80 px-3 py-1.5 text-[11px] font-bold text-zinc-100 shadow-lg backdrop-blur hover:bg-white/10"
+        >
+          Try Studio view
+        </button>
+      </div>
+    );
+  }
+
+  return <HostStudioLayout {...props} onClassic={() => switchView("classic")} />;
+}
+
+function HostStudioLayout({
   actionBar,
   kpis,
   renderVideo,
@@ -52,129 +72,128 @@ export function HostDashboardLayout({
   centerActions,
   lineup,
   tiles,
+  moderation,
   overlays,
-}: Props) {
-  const [expanded, setExpanded] = useState(false);
-  const tileRef = useRef<HTMLDivElement>(null);
-  const [tile, setTile] = useState({ w: 320, h: 300 });
-  useEffect(() => {
-    const el = tileRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver((entries) => {
-      const r = entries[0]?.contentRect;
-      if (r && r.width > 0 && r.height > 0) setTile({ w: r.width, h: r.height });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const scale = Math.min(tile.w / STAGE_W, tile.h / STAGE_H);
-  const compactStageStyle = {
-    position: "absolute" as const,
-    left: Math.max(0, (tile.w - STAGE_W * scale) / 2),
-    top: 0,
-    width: STAGE_W,
-    height: STAGE_H,
-    transform: `scale(${scale})`,
-    transformOrigin: "top left",
-  };
-  const toggle = useCallback(() => setExpanded((v) => !v), []);
+  onClassic,
+}: HostDashboardLayoutProps & { onClassic: () => void }) {
+  const [tab, setTab] = useState<StudioTab>("chat");
+  const [modOpen, setModOpen] = useState(false);
 
-  useEffect(() => {
-    if (!expanded) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setExpanded(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [expanded]);
-
-  const compactBox = "relative h-full w-full overflow-hidden rounded-xl border border-white/[0.12] bg-black";
-  // Fixed so it can cover the left + centre columns without moving in the DOM (no video remount).
-  const expandedBox = `fixed bottom-2 left-2 top-[calc(var(--site-header-offset)+0.5rem)] z-[48] overflow-hidden rounded-xl border border-amber-300/40 bg-black shadow-[0_24px_80px_-20px_rgba(0,0,0,0.95)]`;
+  const tabClass = (active: boolean) =>
+    `relative px-3 py-2.5 text-[13px] font-bold transition-colors ${
+      active ? "text-white" : "text-zinc-500 hover:text-zinc-200"
+    }`;
+  const tabUnderline = (active: boolean) =>
+    active ? <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[#fe2c55]" aria-hidden /> : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-hidden bg-black p-2" data-host-dashboard>
+    <div
+      className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-hidden bg-black p-2"
+      data-host-dashboard
+      data-tt-studio
+    >
       {actionBar}
       {kpis}
-      <div
-        className="relative grid min-h-0 flex-1 gap-2"
-        style={{ gridTemplateColumns: `${LEFT_W} minmax(0,1fr) ${RIGHT_W}` }}
-      >
-        {/* LEFT: video tile + chat */}
-        <div className="flex min-h-0 min-w-0 flex-col gap-2">
-          <div ref={tileRef} className="relative h-[clamp(200px,32vh,320px)] shrink-0">
-            <div
-              className={expanded ? expandedBox : compactBox}
-              style={expanded ? { right: `calc(${RIGHT_W} + 1rem)` } : undefined}
-              data-host-dashboard-video
-              data-expanded={expanded ? "true" : "false"}
+
+      <div className="tt-studio-grid relative grid min-h-0 flex-1 gap-2">
+        {/* LEFT — now selling (pinned) + lineup */}
+        <aside className="flex min-h-0 min-w-0 flex-col gap-2" aria-label="Selling controls and lineup">
+          <section
+            className="tt-studio-panel max-h-[46%] shrink-0 overflow-y-auto overscroll-contain p-2"
+            aria-label="Now selling controls"
+          >
+            {nowSelling}
+          </section>
+          <section className="tt-studio-panel flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Lineup">
+            {lineup}
+          </section>
+        </aside>
+
+        {/* CENTRE — live preview, control bar, team board */}
+        <main className="flex min-h-0 min-w-0 flex-col gap-2">
+          <div className="tt-studio-stage relative min-h-0 flex-1 overflow-hidden rounded-xl" data-host-dashboard-video>
+            <div className="absolute inset-0">{renderVideo(true)}</div>
+          </div>
+
+          <div className="tt-studio-panel flex shrink-0 flex-wrap items-center gap-2 px-2.5 py-2">
+            <span className="mr-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-zinc-400">
+              <span className="size-1.5 rounded-full bg-[#fe2c55]" aria-hidden />
+              Preview
+            </span>
+            {videoTools}
+            {centerActions}
+            <button
+              type="button"
+              onClick={onClassic}
+              className="ml-auto inline-flex h-7 items-center rounded-lg border border-white/12 px-2.5 text-[10px] font-bold uppercase tracking-wide text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
             >
-              <div
-                className={expanded ? "absolute inset-y-0 left-0 right-[380px]" : undefined}
-                style={expanded ? undefined : compactStageStyle}
+              Classic view
+            </button>
+          </div>
+
+          {teamBoard ? (
+            <div className="tt-studio-panel max-h-[40%] shrink-0 overflow-y-auto overscroll-contain p-2">{teamBoard}</div>
+          ) : null}
+        </main>
+
+        {/* RIGHT — chat / insights */}
+        <aside className="tt-studio-panel flex min-h-0 min-w-0 flex-col overflow-hidden" aria-label="Chat and insights">
+          <div className="flex shrink-0 items-center border-b border-white/[0.08] px-1" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "chat"}
+              onClick={() => setTab("chat")}
+              className={tabClass(tab === "chat")}
+            >
+              Live chat
+              {tabUnderline(tab === "chat")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "insights"}
+              onClick={() => setTab("insights")}
+              className={tabClass(tab === "insights")}
+            >
+              Show insights
+              {tabUnderline(tab === "insights")}
+            </button>
+          </div>
+          {/* Both stay mounted so chat keeps its scroll position and live state while you look at insights. */}
+          <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"}>{chat}</div>
+          <div
+            className={
+              tab === "insights" ? "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-2" : "hidden"
+            }
+          >
+            {tiles}
+          </div>
+          {/* Slow mode + co-moderators stay one click away from the chat, on either tab. */}
+          {moderation ? (
+            <div className="shrink-0 border-t border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => setModOpen((v) => !v)}
+                aria-expanded={modOpen}
+                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-[12px] font-bold text-zinc-200 hover:bg-white/[0.04]"
               >
-                {renderVideo(expanded)}
+                <span>
+                  Moderation <span className="font-medium text-zinc-500">· slow mode, moderators</span>
+                </span>
+                <span className="text-zinc-500" aria-hidden>
+                  {modOpen ? "▾" : "▸"}
+                </span>
+              </button>
+              {/* Stays mounted while collapsed so settings and in-flight changes aren't lost. */}
+              <div className={modOpen ? "max-h-[min(340px,45vh)] overflow-y-auto overscroll-contain px-3 pb-3" : "hidden"}>
+                {moderation}
               </div>
-
-              <div className="absolute right-1.5 top-1.5 z-[60] flex items-center gap-1">
-                {videoTools}
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-label={expanded ? "Minimize video" : "Expand video"}
-                  title={expanded ? "Minimize video (Esc)" : "Expand video"}
-                  className="inline-flex size-7 items-center justify-center rounded-lg border border-amber-300/35 bg-black/70 text-sm font-bold leading-none text-amber-100 backdrop-blur hover:bg-amber-400/20"
-                >
-                  {expanded ? "⤡" : "⤢"}
-                </button>
-              </div>
-
-              {expanded ? (
-                <aside
-                  className="absolute inset-y-0 right-0 z-[56] flex w-[380px] flex-col gap-2 overflow-y-auto border-l border-white/[0.1] bg-zinc-950/95 p-2"
-                  aria-label="Now selling controls"
-                >
-                  {nowSelling}
-                  {centerActions ? <div className="flex flex-wrap items-center gap-2">{centerActions}</div> : null}
-                </aside>
-              ) : null}
-
-              {expanded ? (
-                <div className="pointer-events-none absolute inset-x-0 top-2 z-[55] flex justify-center pr-[380px]">
-                  <span className="rounded-full border border-amber-300/25 bg-black/70 px-3 py-1 text-[11px] text-amber-100/90">
-                    Checking visuals · Esc or ⤡ to shrink back
-                  </span>
-                </div>
-              ) : null}
             </div>
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-zinc-950/95">
-            {chat}
-          </div>
-        </div>
-
-        {/* CENTRE: now selling, team board, tiles */}
-        <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5">
-          {expanded ? (
-            <p className="shrink-0 rounded-xl border border-white/[0.08] bg-zinc-950/95 px-3 py-2 text-[11px] text-zinc-400">
-              Video is expanded — the now-selling controls are beside it. Press Esc to shrink the video back.
-            </p>
-          ) : (
-            <>
-              <div className="shrink-0 rounded-xl border border-amber-400/15 bg-zinc-950/95 p-2">{nowSelling}</div>
-              {centerActions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{centerActions}</div> : null}
-            </>
-          )}
-          {teamBoard ? <div className="shrink-0 rounded-xl border border-white/[0.08] bg-zinc-950/95 p-2">{teamBoard}</div> : null}
-          <div className="grid shrink-0 grid-cols-2 items-start gap-2">{tiles}</div>
-        </div>
-
-        {/* RIGHT: lineup */}
-        <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-zinc-950/95">
-          {lineup}
+          ) : null}
         </aside>
       </div>
+
       {overlays ? <div className="pointer-events-none fixed inset-0 z-[75]">{overlays}</div> : null}
     </div>
   );
