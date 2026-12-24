@@ -11,6 +11,8 @@ type SpotDraft = {
   priceUsd: number;
   isHot: boolean;
   sold: boolean;
+  /** Host took it off the board without a sale ('Mark unavailable'). */
+  removed: boolean;
   buyerUsername: string | null;
 };
 
@@ -34,7 +36,8 @@ function variantsToDrafts(item: LiveRoomItemDTO): SpotDraft[] {
       label: v.label,
       priceUsd: v.priceUsd,
       isHot: v.isHot,
-      sold: v.quantityRemaining <= 0 || v.status === "sold_out",
+      removed: v.status === "removed",
+      sold: v.status !== "removed" && (v.quantityRemaining <= 0 || v.status === "sold_out"),
       buyerUsername: v.buyerUsername?.trim()?.replace(/^@+/, "") ?? null,
     }));
 }
@@ -47,9 +50,22 @@ type Props = {
   onSave: (itemId: string, updates: Array<{ id: string; priceUsd?: number; isHot?: boolean }>) => void;
   /** Fix the buyer on a spot the host marked sold (typed the wrong username). */
   onChangeBuyer?: (variantId: string, username: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Take a team off the board without a sale. */
+  onRetire?: (variantId: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Bring an unavailable team back. */
+  onRestore?: (variantId: string) => Promise<{ ok: boolean; error?: string }>;
 };
 
-export function HostEditBreakSpotsModal({ open, item, busy = false, onClose, onSave, onChangeBuyer }: Props) {
+export function HostEditBreakSpotsModal({
+  open,
+  item,
+  busy = false,
+  onClose,
+  onSave,
+  onChangeBuyer,
+  onRetire,
+  onRestore,
+}: Props) {
   const [spots, setSpots] = useState<SpotDraft[]>([]);
   const [basePrice, setBasePrice] = useState("");
 
@@ -71,30 +87,30 @@ export function HostEditBreakSpotsModal({ open, item, busy = false, onClose, onS
   ]);
 
   const boardLabel = item ? variantBuyerSelectLabel(item.salesFormat) : "Teams";
-  const openCount = spots.filter((s) => !s.sold).length;
+  const openCount = spots.filter((s) => !s.sold && !s.removed).length;
   const locked = item?.status === "sold";
 
   const applyBaseToOpen = () => {
     const parsed = parseUsd(basePrice);
     if (parsed == null) return;
-    setSpots((prev) => prev.map((s) => (s.sold ? s : { ...s, priceUsd: parsed })));
+    setSpots((prev) => prev.map((s) => (s.sold || s.removed ? s : { ...s, priceUsd: parsed })));
     setBasePrice("");
   };
 
   const toggleHot = (id: string) => {
-    setSpots((prev) => prev.map((s) => (s.id === id && !s.sold ? { ...s, isHot: !s.isHot } : s)));
+    setSpots((prev) => prev.map((s) => (s.id === id && !s.sold && !s.removed ? { ...s, isHot: !s.isHot } : s)));
   };
 
   const setSpotPrice = (id: string, raw: string) => {
     const parsed = parseUsd(raw);
     if (parsed == null) return;
-    setSpots((prev) => prev.map((s) => (s.id === id && !s.sold ? { ...s, priceUsd: parsed } : s)));
+    setSpots((prev) => prev.map((s) => (s.id === id && !s.sold && !s.removed ? { ...s, priceUsd: parsed } : s)));
   };
 
   const save = () => {
     if (!item) return;
     const updates = spots
-      .filter((s) => s.id && !s.sold)
+      .filter((s) => s.id && !s.sold && !s.removed)
       .map((s) => ({ id: s.id, priceUsd: s.priceUsd, isHot: s.isHot }));
     if (updates.length === 0) return;
     onSave(item.id, updates);
@@ -174,6 +190,8 @@ export function HostEditBreakSpotsModal({ open, item, busy = false, onClose, onS
                 onToggleHot={() => toggleHot(spot.id)}
                 onPriceBlur={(raw) => setSpotPrice(spot.id, raw)}
                 onChangeBuyer={onChangeBuyer ? (username) => onChangeBuyer(spot.id, username) : undefined}
+                onRetire={onRetire ? () => onRetire(spot.id) : undefined}
+                onRestore={onRestore ? () => onRestore(spot.id) : undefined}
               />
             ))}
           </div>
@@ -210,13 +228,30 @@ function SpotEditorPill({
   onToggleHot,
   onPriceBlur,
   onChangeBuyer,
+  onRetire,
+  onRestore,
 }: {
   spot: SpotDraft;
   disabled?: boolean;
   onToggleHot: () => void;
   onPriceBlur: (raw: string) => void;
   onChangeBuyer?: (username: string) => Promise<{ ok: boolean; error?: string }>;
+  onRetire?: () => Promise<{ ok: boolean; error?: string }>;
+  onRestore?: () => Promise<{ ok: boolean; error?: string }>;
 }) {
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const runAvailability = async (fn?: () => Promise<{ ok: boolean; error?: string }>) => {
+    if (!fn) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const res = await fn();
+      if (!res.ok) setActionError(res.error ?? "That didn’t work. Try again.");
+    } finally {
+      setActionBusy(false);
+    }
+  };
   const [draft, setDraft] = useState<string | null>(null);
   const [editingBuyer, setEditingBuyer] = useState(false);
   const [buyerDraft, setBuyerDraft] = useState("");
@@ -257,14 +292,16 @@ function SpotEditorPill({
   return (
     <div
       className={`relative min-w-[7rem] max-w-[48%] flex-grow rounded-2xl border px-2.5 py-2 ${
-        spot.sold
+        spot.removed
+          ? "border-dashed border-rose-400/30 bg-rose-950/20"
+          : spot.sold
           ? "border-dashed border-white/15 bg-white/[0.02]"
           : spot.isHot
             ? "border-amber-400/45 bg-amber-500/10"
             : "border-white/15 bg-white/[0.03]"
       }`}
     >
-      {!spot.sold ? (
+      {!spot.sold && !spot.removed ? (
         <button
           type="button"
           disabled={disabled}
@@ -277,10 +314,25 @@ function SpotEditorPill({
           {spot.isHot ? "Hot" : "★"}
         </button>
       ) : null}
-      <p className={`truncate text-xs font-bold ${spot.sold ? "text-zinc-500 line-through" : "text-zinc-100"}`}>
+      <p className={`truncate text-xs font-bold ${spot.sold || spot.removed ? "text-zinc-500 line-through" : "text-zinc-100"}`}>
         {spot.label}
       </p>
-      {spot.sold ? (
+      {spot.removed ? (
+        <div className="mt-1 space-y-1">
+          <p className="text-[10px] font-semibold text-rose-300/90">Unavailable — no sale recorded</p>
+          {onRestore ? (
+            <button
+              type="button"
+              disabled={disabled || actionBusy}
+              onClick={() => void runAvailability(onRestore)}
+              className="w-full rounded-md border border-white/20 px-1.5 py-1 text-[10px] font-black uppercase text-zinc-100 hover:bg-white/10 disabled:opacity-50"
+            >
+              {actionBusy ? "Bringing back…" : "Bring back"}
+            </button>
+          ) : null}
+          {actionError ? <p className="text-[10px] font-semibold text-rose-300">{actionError}</p> : null}
+        </div>
+      ) : spot.sold ? (
         editingBuyer ? (
           <div className="mt-1 space-y-1">
             <input
@@ -353,6 +405,20 @@ function SpotEditorPill({
           />
         </div>
       )}
+      {!spot.sold && !spot.removed && onRetire ? (
+        <>
+          <button
+            type="button"
+            disabled={disabled || actionBusy}
+            onClick={() => void runAvailability(onRetire)}
+            title="Take this off the board without recording a sale"
+            className="mt-1 w-full rounded-md border border-white/12 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-zinc-400 hover:border-rose-400/40 hover:text-rose-200 disabled:opacity-50"
+          >
+            {actionBusy ? "Removing…" : "Mark unavailable"}
+          </button>
+          {actionError ? <p className="mt-1 text-[10px] font-semibold text-rose-300">{actionError}</p> : null}
+        </>
+      ) : null}
     </div>
   );
 }

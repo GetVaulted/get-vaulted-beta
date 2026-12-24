@@ -1,5 +1,6 @@
 "use client";
 
+import { applyMicMute, applyPause, applyResume } from "@/lib/host-mic-mute";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   LocalStageStream,
@@ -187,6 +188,8 @@ export function useHostStagePublish({
   const ivsModuleRef = useRef<Awaited<typeof import("amazon-ivs-web-broadcast")> | null>(null);
   const reconnectPublishRef = useRef<(trigger: string) => void>(() => {});
   const [phase, setPhase] = useState<HostBroadcastPhase>("idle");
+  const phaseRef = useRef<HostBroadcastPhase>("idle");
+  phaseRef.current = phase;
   /** Publish / reconnect failures only — never set by preview so companion consoles stay clean. */
   const [error, setError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -197,6 +200,8 @@ export function useHostStagePublish({
   const [liteMode, setLiteModeState] = useState<boolean>(() => detectDefaultLiteMode());
   const liteModeRef = useRef(liteMode);
   liteModeRef.current = liteMode;
+  const [micMuted, setMicMutedState] = useState(false);
+  const micMutedRef = useRef(false);
   const [verticalMode, setVerticalModeState] = useState<boolean>(() => readStoredVerticalMode());
   const verticalModeRef = useRef(verticalMode);
   verticalModeRef.current = verticalMode;
@@ -273,6 +278,7 @@ export function useHostStagePublish({
         setVerticalActive(false);
       }
       mediaStreamRef.current = media;
+      applyMicMute(media, micMutedRef.current);
       previewOnlyRef.current = opts?.previewOnly ?? false;
       setPreviewStream(media);
       if (videoId) setSelectedVideoDeviceId(videoId);
@@ -543,21 +549,23 @@ export function useHostStagePublish({
 
   const pause = useCallback(async () => {
     if (phase !== "live") return;
-    const media = mediaStreamRef.current;
-    for (const track of media?.getTracks() ?? []) {
-      track.enabled = false;
-    }
+    applyPause(mediaStreamRef.current);
     setPhase("paused");
   }, [phase]);
 
   const resume = useCallback(async () => {
     if (phase !== "paused") return;
-    const media = mediaStreamRef.current;
-    for (const track of media?.getTracks() ?? []) {
-      track.enabled = true;
-    }
+    applyResume(mediaStreamRef.current, micMutedRef.current);
     setPhase("live");
   }, [phase]);
+
+  /** Mute/unmute the mic only (video keeps going). A mute carries across Pause/Resume and device changes. */
+  const setMicMuted = useCallback((next: boolean) => {
+    micMutedRef.current = next;
+    setMicMutedState(next);
+    // While paused every track is already off; Resume applies the choice.
+    if (phaseRef.current !== "paused") applyMicMute(mediaStreamRef.current, next);
+  }, []);
 
   /**
    * Toggles the publish encoder cap. Before Go Live this only sets the preference the next
@@ -628,6 +636,8 @@ export function useHostStagePublish({
     setSelectedAudioDeviceId,
     liteMode,
     setLiteMode,
+    micMuted,
+    setMicMuted,
     verticalMode,
     verticalActive,
     setVerticalMode,

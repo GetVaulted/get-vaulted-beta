@@ -1,5 +1,6 @@
 "use client";
 
+import type { KeyboardEvent } from "react";
 import { LiveRoomEnergyMeter } from "@/components/live-stage/LiveRoomEnergyMeter";
 import { centsToUsd, type LiveShowSellerSummaryDTO } from "@/lib/live-show-seller-summary-shared";
 import type { LiveRoomEnergyLevel } from "@/lib/live-room-energy";
@@ -22,12 +23,49 @@ type Props = {
   connectionOk: boolean;
   roomEnergyScore: number;
   roomEnergyLevel: LiveRoomEnergyLevel;
+  /** Opens the full list of this show's orders (the "Paid orders" tile becomes a button). */
+  onOrdersClick?: () => void;
 };
 
-function Kpi({ label, value, hint, tone = "text-zinc-50" }: { label: string; value: string; hint?: string; tone?: string }) {
+function Kpi({
+  label,
+  value,
+  hint,
+  tone = "text-zinc-50",
+  onClick,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: string;
+  onClick?: () => void;
+}) {
+  // A div with button semantics (not a <button>) so the dashboard's tile layout styling still applies.
+  const interactive = onClick
+    ? {
+        role: "button" as const,
+        tabIndex: 0,
+        onClick,
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onClick();
+          }
+        },
+        title: "See every order this show",
+      }
+    : {};
   return (
-    <div className="min-w-0 rounded-xl border border-white/[0.08] bg-zinc-950/90 px-3.5 py-2">
-      <p className="text-[9px] font-black uppercase tracking-[0.16em] text-zinc-500">{label}</p>
+    <div
+      {...interactive}
+      className={`min-w-0 rounded-xl border border-white/[0.08] bg-zinc-950/90 px-3.5 py-2 ${
+        onClick ? "cursor-pointer transition hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/60" : ""
+      }`}
+    >
+      <p className="text-[9px] font-black uppercase tracking-[0.16em] text-zinc-500">
+        {label}
+        {onClick ? <span className="ml-1 text-zinc-400" aria-hidden>›</span> : null}
+      </p>
       <p className={`mt-0.5 truncate text-xl font-extrabold tabular-nums leading-tight ${tone}`}>{value}</p>
       {hint ? <p className="truncate text-[11px] text-zinc-500">{hint}</p> : null}
     </div>
@@ -49,6 +87,7 @@ export function HostDashboardKpis({
   connectionOk,
   roomEnergyScore,
   roomEnergyLevel,
+  onOrdersClick,
 }: Props) {
   const dash = loading || !summary ? "—" : null;
   const netUsd = summary ? centsToUsd(summary.netShowSalesCents) : 0;
@@ -64,7 +103,7 @@ export function HostDashboardKpis({
         hint={refreshError ? "Couldn't refresh — retrying" : summary && summary.refundedShowSalesCents > 0 ? `${fmtUsd(centsToUsd(summary.refundedShowSalesCents))} refunded` : "Net of refunds"}
         tone="text-amber-200"
       />
-      <Kpi label="Paid orders" value={dash ?? String(orders)} hint="Unique paid item sales" />
+      <Kpi label="Paid orders" value={dash ?? String(orders)} hint={onOrdersClick ? "Click to see every order" : "Unique paid item sales"} onClick={onOrdersClick} />
       <Kpi label="Avg sale" value={dash ?? (orders > 0 ? fmtUsd(avg) : "—")} hint={orders > 0 ? "Net sales ÷ orders" : "No sales yet"} />
       <Kpi
         label="Your fee tier"

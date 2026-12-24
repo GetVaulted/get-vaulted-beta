@@ -1126,3 +1126,74 @@ body:has([data-obs-widget-root]) .flex.min-h-full.flex-col.bg-background {
 body:has([data-obs-widget-root]) .flex.min-h-0.flex-1.flex-col {
   min-height: auto !important;
 }
+
+/* ── PC host console: TikTok LIVE Studio look ──────────────────────────────
+   Scoped to [data-tt-studio] (HostDashboardLayout) so nothing else in the app changes.
+   Re-points the gold/amber accent every nested control already uses to TikTok red. */
+[data-tt-studio] {
+  --gold: #fe2c55;
+  --gold-bright: #ff8aa0;
+  --gold-dim: #b81d3c;
+  --color-amber-100: #ffe3e9;
+  --color-amber-200: #ffc2cf;
+  --color-amber-300: #ff8aa0;
+  --color-amber-400: #ff5878;
+  --color-amber-500: #fe2c55;
+  --color-amber-600: #e11d48;
+  --color-yellow-300: #ff8aa0;
+  --color-yellow-400: #ff5878;
+  --color-yellow-500: #fe2c55;
+  --tt-red: #fe2c55;
+  --tt-cyan: #25f4ee;
+  --tt-panel: #161823;
+  --tt-panel-border: rgba(255, 255, 255, 0.07);
+}
+
+[data-tt-studio] .tt-studio-grid {
+  grid-template-columns: clamp(290px, 24vw, 340px) minmax(0, 1fr) clamp(320px, 26vw, 380px);
+}
+
+[data-tt-studio] .tt-studio-panel {
+  background: var(--tt-panel);
+  border: 1px solid var(--tt-panel-border);
+  border-radius: 12px;
+}
+
+[data-tt-studio] .tt-studio-stage {
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 38%, rgba(254, 44, 85, 0.1), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 50% 70%, rgba(37, 244, 238, 0.07), transparent 70%),
+    #050507;
+  border: 1px solid var(--tt-panel-border);
+}
+
+/* Controls bar: flat, TikTok-style */
+[data-tt-studio] > div:first-child:not(.tt-studio-grid) {
+  background: var(--tt-panel);
+  border: 1px solid var(--tt-panel-border);
+  border-radius: 12px;
+}
+
+/* KPI cards -> one slim stats strip (viewers / sales / orders …) */
+[data-tt-studio] [data-host-dashboard-kpis] {
+  display: flex;
+  gap: 0;
+  background: var(--tt-panel);
+  border: 1px solid var(--tt-panel-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+[data-tt-studio] [data-host-dashboard-kpis] > div {
+  flex: 1 1 0;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0.55rem 1rem;
+}
+[data-tt-studio] [data-host-dashboard-kpis] > div + div {
+  border-left: 1px solid var(--tt-panel-border);
+}
+[data-tt-studio] [data-host-dashboard-kpis] > div:first-child p:nth-child(2) {
+  color: var(--tt-cyan);
+}

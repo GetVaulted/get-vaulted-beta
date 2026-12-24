@@ -1,3 +1,5 @@
+import { HostPayFeeButton } from "@/components/break-host/HostPayFeeButton";
+import { saleFeeDue } from "@/lib/host-off-platform-fee";
 import type { HostRecentSaleRowDTO } from "@/lib/live-room-recent-sales";
 
 function fmtUsd(n: number) {
@@ -11,12 +13,18 @@ type HostRecentSalesTileProps = {
   /** Cap how many sales are listed (newest first). Default 8. */
   maxRows?: number;
   className?: string;
+  /** When set, off-platform sales with a platform fee due show a "Pay fee" button. */
+  liveRoomId?: string;
+  /** Called after a fee turns out to be already paid, so the console can refresh. */
+  onFeePaid?: () => void;
 };
 
 export function HostRecentSalesTile({
   rows,
   maxRows = DEFAULT_MAX_ROWS,
   className = "",
+  liveRoomId,
+  onFeePaid,
 }: HostRecentSalesTileProps) {
   const shown = rows.slice(0, Math.max(1, maxRows));
 
@@ -47,6 +55,13 @@ export function HostRecentSalesTile({
                 </p>
                 <p className="mt-0.5 font-mono tabular-nums text-zinc-300">{fmtUsd(r.amountUsd)}</p>
               </div>
+              <span className="flex shrink-0 flex-col items-end gap-1">
+              {(() => {
+                const due = liveRoomId ? saleFeeDue(r) : null;
+                return due && liveRoomId ? (
+                  <HostPayFeeButton liveRoomId={liveRoomId} purchaseId={due.purchaseId} feeUsd={due.feeUsd} onPaid={onFeePaid} />
+                ) : null;
+              })()}
               <span
                 className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ${
                   r.paymentTone === "paid"
@@ -57,6 +72,7 @@ export function HostRecentSalesTile({
                 }`}
               >
                 {r.statusLabel}
+              </span>
               </span>
             </li>
           ))}

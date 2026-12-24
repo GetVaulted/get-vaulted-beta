@@ -325,6 +325,49 @@ export async function changeLiveVariantBuyer(
   }
 }
 
+async function postVariantAction(
+  liveRoomId: string,
+  itemId: string,
+  variantId: string,
+  action: "retire" | "restore",
+  fallbackError: string,
+): Promise<ApiResult<Record<string, unknown>>> {
+  try {
+    const res = await fetch(
+      `/api/live-rooms/${encodeURIComponent(liveRoomId)}/items/${encodeURIComponent(itemId)}/variants/${encodeURIComponent(variantId)}/${action}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({}),
+      },
+    );
+    const payload = await readJsonSafe<Record<string, unknown>>(res);
+    if (!res.ok) {
+      const { error, issues } = normalizeError(payload, fallbackError);
+      return { ok: false, error, issues };
+    }
+    return { ok: true, data: (payload ?? {}) as Record<string, unknown> };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message.trim() : "";
+    return {
+      ok: false,
+      error: msg ? `Could not reach the server (${msg}).` : "Could not reach the server.",
+      issues: [],
+    };
+  }
+}
+
+/** Host team board: take a team off the board without recording a sale (no purchase, no Show sales). */
+export function retireLiveItemVariant(liveRoomId: string, itemId: string, variantId: string) {
+  return postVariantAction(liveRoomId, itemId, variantId, "retire", "Could not mark that team unavailable.");
+}
+
+/** Host team board: bring an unavailable team back (e.g. for a late sale). */
+export function restoreLiveItemVariant(liveRoomId: string, itemId: string, variantId: string) {
+  return postVariantAction(liveRoomId, itemId, variantId, "restore", "Could not bring that team back.");
+}
+
 /** Append supplemental spot/division variants to the active variant item (same lot — buyers see immediately). */
 export async function appendLiveItemSupplementalVariants(
   liveRoomId: string,

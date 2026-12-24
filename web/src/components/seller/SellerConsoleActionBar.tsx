@@ -27,6 +27,9 @@ type SellerConsoleActionBarProps = {
   /** Current in-browser publish Lite mode state (undefined when not applicable, e.g. OBS/companion). */
   liteMode?: boolean;
   onToggleLiteMode?: (next: boolean) => void;
+  /** Mic mute (in-browser publish only). */
+  micMuted?: boolean;
+  onToggleMic?: (next: boolean) => void;
 };
 
 export function SellerConsoleActionBar({
@@ -49,12 +52,16 @@ export function SellerConsoleActionBar({
   viewerCount,
   liteMode = false,
   onToggleLiteMode,
+  micMuted = false,
+  onToggleMic,
 }: SellerConsoleActionBarProps) {
   const phaseForControl =
     broadcastPhase === "preview" ? "idle" : broadcastPhase === "starting" || broadcastPhase === "stopping" ? broadcastPhase : broadcastPhase;
   // Only meaningful while this device is the one actually publishing via in-browser WebRTC -
   // irrelevant for OBS ingest, and toggling it on a companion/command-center device wouldn't
   // touch the phone that's actually encoding.
+  const showMicToggle =
+    Boolean(onToggleMic) && !companionMode && (broadcastPhase === "preview" || broadcastPhase === "live" || broadcastPhase === "paused");
   const showLiteToggle = Boolean(onToggleLiteMode) && !companionMode && (broadcastPhase === "live" || broadcastPhase === "paused");
 
   return (
@@ -115,6 +122,21 @@ export function SellerConsoleActionBar({
           <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] font-bold tabular-nums text-zinc-400">
             {streamTimerDisplay}
           </span>
+        ) : null}
+        {showMicToggle ? (
+          <button
+            type="button"
+            onClick={() => onToggleMic?.(!micMuted)}
+            aria-pressed={micMuted}
+            title={micMuted ? "Unmute your microphone" : "Mute your microphone (video keeps going)"}
+            className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-bold ${
+              micMuted
+                ? "border-rose-400/50 bg-rose-500/20 text-rose-100"
+                : "border-white/12 text-zinc-300 hover:bg-white/[0.06]"
+            }`}
+          >
+            {micMuted ? "Mic: Muted" : "Mute mic"}
+          </button>
         ) : null}
         {showLiteToggle ? (
           <button
