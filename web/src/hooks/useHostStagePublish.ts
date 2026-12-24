@@ -11,6 +11,11 @@ import type {
   StageVideoConfiguration,
 } from "amazon-ivs-web-broadcast";
 import { logIvsWeb } from "@/lib/ivs-web-broadcast-log";
+import {
+  createAgoraHostTransport,
+  fetchHostPublisher,
+  type AgoraHostTransport,
+} from "@/hooks/hostAgoraTransport";
 
 export type HostBroadcastPhase = "idle" | "preview" | "starting" | "live" | "paused" | "stopping";
 
@@ -187,6 +192,8 @@ export function useHostStagePublish({
   const tokenRefreshTimerRef = useRef<number | null>(null);
   const ivsModuleRef = useRef<Awaited<typeof import("amazon-ivs-web-broadcast")> | null>(null);
   const reconnectPublishRef = useRef<(trigger: string) => void>(() => {});
+  /** Set while this show is publishing to the backup provider (Agora) instead of the IVS Stage. */
+  const agoraTransportRef = useRef<AgoraHostTransport | null>(null);
   const [phase, setPhase] = useState<HostBroadcastPhase>("idle");
   const phaseRef = useRef<HostBroadcastPhase>("idle");
   phaseRef.current = phase;
@@ -232,6 +239,8 @@ export function useHostStagePublish({
     }
     stageRef.current = null;
     localStreamsRef.current = [];
+    agoraTransportRef.current?.dispose();
+    agoraTransportRef.current = null;
   }, []);
 
   const cleanupLocal = useCallback(() => {
@@ -295,7 +304,7 @@ export function useHostStagePublish({
   );
 
   const startPreview = useCallback(async () => {
-    if (stageRef.current) return;
+    if (stageRef.current || agoraTransportRef.current) return;
     setPreviewError(null);
     try {
       await acquireMedia({ previewOnly: true });
@@ -308,7 +317,7 @@ export function useHostStagePublish({
 
   const restartPreviewWithDevices = useCallback(
     async (videoDeviceId: string, audioDeviceId: string) => {
-      if (stageRef.current) return;
+      if (stageRef.current || agoraTransportRef.current) return;
       setSelectedVideoDeviceId(videoDeviceId);
       setSelectedAudioDeviceId(audioDeviceId);
       setPreviewError(null);
@@ -420,6 +429,34 @@ export function useHostStagePublish({
       }
       reconnectInFlightRef.current = true;
       reconnectAttemptsRef.current += 1;
+      const agora = agoraTransportRef.current;
+      if (agora) {
+        logIvsWeb("agora publish rejoin", { roomId, trigger, attempt: reconnectAttemptsRef.current });
+        try {
+          const media = mediaStreamRef.current;
+          if (!media) throw new Error("camera_gone");
+          await agora.rejoin(media, liteModeRef.current);
+          reconnectAttemptsRef.current = 0;
+          callbacksRef.current.onStreamRefresh?.();
+        } catch (err) {
+          logIvsWeb("agora publish rejoin failed", {
+            roomId,
+            message: err instanceof Error ? err.message : "rejoin_failed",
+          });
+          if (reconnectAttemptsRef.current >= HOST_MAX_REJOIN_ATTEMPTS) {
+            setError("Reconnecting to live…");
+            setTimeout(() => {
+              if (!intentionalStopRef.current && wentLiveRef.current) {
+                reconnectAttemptsRef.current = 0;
+                reconnectPublishRef.current("rejoin_loop");
+              }
+            }, 5_000);
+          }
+        } finally {
+          reconnectInFlightRef.current = false;
+        }
+        return;
+      }
       logIvsWeb("stage publish rejoin", { roomId, trigger, attempt: reconnectAttemptsRef.current });
       try {
         try {
@@ -461,6 +498,7 @@ export function useHostStagePublish({
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState !== "visible") return;
+      if (agoraTransportRef.current) return; // the Agora SDK reconnects itself
       if (wentLiveRef.current && !intentionalStopRef.current && phase === "live") {
         void reconnectPublish("visibility_resume");
       }
@@ -500,6 +538,24 @@ export function useHostStagePublish({
       }
       previewOnlyRef.current = false;
 
+      // Backup live video is on: publish to Agora (same as the phone app) instead of the IVS Stage.
+      if ((await fetchHostPublisher(roomId)) === "agora") {
+        const transport = createAgoraHostTransport({
+          roomId,
+          onConnectionLost: (trigger) => {
+            if (wentLiveRef.current && !intentionalStopRef.current) reconnectPublishRef.current(trigger);
+          },
+        });
+        agoraTransportRef.current = transport;
+        await transport.start(media, liteModeRef.current);
+        wentLiveRef.current = true;
+        setPhase("live");
+        void callbacksRef.current.onBroadcastStarted?.();
+        callbacksRef.current.onStreamRefresh?.();
+        callbacksRef.current.onLive?.();
+        return;
+      }
+
       const res = await fetch(`/api/live-rooms/${encodeURIComponent(roomId)}/stream/stage-token`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -519,8 +575,10 @@ export function useHostStagePublish({
 
       await joinPublishStage(token, ivs);
     } catch (err) {
+      const agora = agoraTransportRef.current;
       cleanupStage();
-      void endServerSession();
+      if (agora) void agora.stop();
+      else void endServerSession();
       setPhase(previewStream ? "preview" : "idle");
       setError(friendlyMediaError(err));
     } finally {
@@ -533,9 +591,11 @@ export function useHostStagePublish({
     setPhase((prev) => (prev === "live" || prev === "starting" || prev === "paused" ? "stopping" : prev));
     if (!stageRef.current && phase !== "live" && phase !== "starting" && phase !== "paused") return;
     setError(null);
+    const agora = agoraTransportRef.current;
     cleanupStage();
     try {
-      await endServerSession();
+      if (agora) await agora.stop();
+      else await endServerSession();
       callbacksRef.current.onStreamRefresh?.();
     } catch (err) {
       setError(friendlyMediaError(err));
@@ -582,6 +642,10 @@ export function useHostStagePublish({
         window.localStorage.setItem(LITE_MODE_STORAGE_KEY, next ? "1" : "0");
       } catch {
         /** ignore */
+      }
+      if (agoraTransportRef.current && wentLiveRef.current) {
+        agoraTransportRef.current.setLite(next);
+        return;
       }
       const ivs = ivsModuleRef.current;
       const media = mediaStreamRef.current;
