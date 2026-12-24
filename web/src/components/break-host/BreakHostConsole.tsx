@@ -34,6 +34,7 @@ import { LiveSweet16Draft } from "@/components/live-auction/LiveSweet16Draft";
 import { HostRecentSalesTile } from "@/components/break-host/HostRecentSalesTile";
 import { HostDashboardKpis } from "@/components/break-host/HostDashboardKpis";
 import { HostDashboardLayout } from "@/components/break-host/HostDashboardLayout";
+import { HOST_CONSOLE_SHELL_KEY, resolveHostConsoleShell } from "@/lib/host-console-shell";
 import { LiveShowFeeTierTile } from "@/components/break-host/LiveShowFeeTierTile";
 import { LiveShowShippingPanel } from "@/components/break-host/LiveShowShippingPanel";
 import { LiveHostRoomGovernance } from "@/components/trust/LiveHostRoomGovernance";
@@ -331,11 +332,23 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
   const [hostAuctionDurationSec, setHostAuctionDurationSec] = useState<number>(DEFAULT_AUCTION_SEC);
   const [hostClutchTimeEnabled, setHostClutchTimeEnabled] = useState(false);
   const [streamPreviewMuted, setStreamPreviewMuted] = useState(true);
-  // PC dashboard layout is opt-in (?layout=dashboard) until it has been proven on a live show.
-  const [dashboardLayout, setDashboardLayout] = useState(false);
+  // PC console shell: the Studio/dashboard layout is the default; ?layout=legacy restores the old desktop layout.
+  const [dashboardLayout, setDashboardLayout] = useState(true);
   useEffect(() => {
-    // Opt-in via ?layout=dashboard until approved on a live show.
-    setDashboardLayout(new URLSearchParams(window.location.search).get("layout") === "dashboard");
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(HOST_CONSOLE_SHELL_KEY);
+    } catch {
+      /* storage unavailable: use the default */
+    }
+    const { shell, persist } = resolveHostConsoleShell(window.location.search, stored);
+    try {
+      if (persist === "legacy") window.localStorage.setItem(HOST_CONSOLE_SHELL_KEY, "legacy");
+      else if (persist === "clear") window.localStorage.removeItem(HOST_CONSOLE_SHELL_KEY);
+    } catch {
+      /* ignore */
+    }
+    setDashboardLayout(shell === "dashboard");
   }, []);
   const [hostLiveItemAuctionBusy, setHostLiveItemAuctionBusy] = useState(false);
   const [teamBreakBusy, setTeamBreakBusy] = useState(false);
@@ -3203,7 +3216,7 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
 
       {/* First screen: stage fills the fixed console; root overflow-y-auto scrolls to content below. */}
       <div className="relative flex h-full min-h-full w-full shrink-0 flex-col p-1 sm:p-1.5 min-[1024px]:p-0">
-        {/* Desktop dashboard layout (opt-in: ?layout=dashboard). The legacy desktop block below is NOT mounted in this mode. */}
+        {/* Desktop dashboard (Studio) layout — the default. ?layout=legacy mounts the legacy desktop block below instead. */}
         {dashboardLayout ? (
           <div className="relative hidden min-h-0 flex-1 flex-col overflow-hidden min-[1024px]:flex">{dashboardLayoutNode}</div>
         ) : (
