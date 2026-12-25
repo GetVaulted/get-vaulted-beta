@@ -23,8 +23,10 @@
 
 import { scheduleNotifyAdmins } from "@/lib/admin/notify-admins";
 import { PHONE_VERIFICATION_REQUIRED_MESSAGE } from "@/lib/live-room-commerce-messages";
+import { clearPhoneVerificationCache } from "@/lib/phone-verification";
 import { prisma } from "@/lib/prisma";
 import { logTrustModerationAction } from "@/lib/trust/moderation-audit-log";
+import { isTwilioVerifyConfigured } from "@/lib/twilio-verify";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -164,6 +166,9 @@ export async function loadBuyerRisk(buyerId: string, amountCents: number | null 
       amountCents,
     });
     if (risk.shouldAutoLock) await autoLockBuyer(buyerId, recentFailedPayments);
+    // The block says "verify your phone in the app", but the app only shows its verify screen to accounts
+    // flagged as needing it. Flag the buyer now so the app offers verification right away.
+    if (risk.phoneRequired) await flagPhoneVerificationNeeded(buyerId);
     return risk;
   } catch (e) {
     console.error("[buyer-payment-risk] risk lookup failed; allowing purchase", { buyerId, error: e });
@@ -177,6 +182,41 @@ export async function getBuyerPurchaseBlock(
   amountCents: number | null = null,
 ): Promise<BuyerPurchaseBlock | null> {
   return buyerPurchaseBlock(await loadBuyerRisk(buyerId, amountCents));
+}
+
+/**
+ * A buyer just hit the high-value phone check without a verified phone. Mark the account as needing
+ * verification so the app shows its "Verify your phone" screen (it only does so for flagged accounts).
+ *
+ * Only when text messages can actually be sent: a flagged account is also blocked from bidding and buying
+ * until verified, so flagging with no SMS provider would lock the buyer out with no way through.
+ * Never throws and never blocks the purchase response.
+ */
+export async function flagPhoneVerificationNeeded(buyerId: string): Promise<boolean> {
+  try {
+    if (!isTwilioVerifyConfigured()) return false;
+    const res = await prisma.user.updateMany({
+      where: { id: buyerId, phoneVerifiedAt: null, phoneVerificationRequired: false },
+      data: { phoneVerificationRequired: true },
+    });
+    if (res.count === 0) return false;
+    clearPhoneVerificationCache(buyerId);
+    try {
+      await logTrustModerationAction({
+        actorUserId: buyerId,
+        action: "buyer_phone_verification_auto_required",
+        targetType: "user",
+        targetId: buyerId,
+        detail: { reason: "high_value_purchase_without_verified_phone", thresholdCents: HIGH_VALUE_PURCHASE_CENTS },
+      });
+    } catch {
+      /* the audit entry is best effort; the flag itself is what matters */
+    }
+    return true;
+  } catch (e) {
+    console.error("[buyer-payment-risk] could not flag phone verification", { buyerId, error: e });
+    return false;
+  }
 }
 
 function allowAll(): BuyerRisk {
