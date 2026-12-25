@@ -19,6 +19,7 @@ import {
   fetchPhoneVerificationStatus,
   sendPhoneVerificationCode,
 } from '../../api/phoneVerificationRepository';
+import { subscribePhoneVerificationRequired } from '../../lib/phoneVerificationEvents';
 import { colors } from '../../theme/colors';
 
 const RECHECK_MIN_INTERVAL_MS = 60_000;
@@ -73,6 +74,10 @@ export function PhoneVerificationGate() {
     });
     return () => sub.remove();
   }, [check]);
+
+  // A purchase/bid was just refused for an unverified phone: the server flagged the account in that same
+  // request, so check now (skipping the foreground throttle) and show the verify screen.
+  useEffect(() => subscribePhoneVerificationRequired(() => void check()), [check]);
 
   const sendCode = useCallback(async () => {
     if (!token || busy) return;

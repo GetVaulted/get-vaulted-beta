@@ -2,6 +2,7 @@ import { isLikelyHtmlEdgeResponse } from './betaApiResponse';
 import { buildWebApiUrl, getWebApiBaseUrl, misconfiguredWebApiHostWarning } from './webApiBaseUrl';
 import { readWebApiResponseText } from './webApiResponse';
 import { CONNECTION_ERROR_MESSAGE } from './friendlyErrorText';
+import { isPhoneVerificationRequiredResponse, notifyPhoneVerificationRequired } from './phoneVerificationEvents';
 
 let warnedMisconfiguredHost = false;
 
@@ -118,6 +119,14 @@ export async function fetchWebApiMobile(
       res = await fetchOnce(url, requestInit, timeoutMs);
       preview = await responsePreview(res);
       if (isLikelyHtmlEdgeResponse(res, preview)) logHtmlEdge(path, url, res, preview);
+    }
+    if (res.status === 403) {
+      // The server just asked this buyer to verify their phone: have the verify screen check right away.
+      void readWebApiResponseText(res.clone())
+        .then((text) => {
+          if (isPhoneVerificationRequiredResponse(res.status, text)) notifyPhoneVerificationRequired();
+        })
+        .catch(() => undefined);
     }
     return res;
   } catch (e) {

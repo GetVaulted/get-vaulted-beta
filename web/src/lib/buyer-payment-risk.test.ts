@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+const updateMany = vi.fn();
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { updateMany: (...a: unknown[]) => updateMany(...a) } } }));
+const twilioConfigured = vi.fn(() => true);
+vi.mock("@/lib/twilio-verify", () => ({ isTwilioVerifyConfigured: () => twilioConfigured() }));
+const clearCache = vi.fn();
+vi.mock("@/lib/phone-verification", () => ({ clearPhoneVerificationCache: (...a: unknown[]) => clearCache(...a) }));
 vi.mock("@/lib/admin/notify-admins", () => ({ scheduleNotifyAdmins: vi.fn() }));
 vi.mock("@/lib/trust/moderation-audit-log", () => ({ logTrustModerationAction: vi.fn() }));
 
 import {
   buyerPurchaseBlock,
+  flagPhoneVerificationNeeded,
   evaluateBuyerRisk,
   evaluateRiskySalePayoutHold,
   paymentMethodTypeBlockedForCardOnly,
@@ -181,5 +187,42 @@ describe("evaluateRiskySalePayoutHold", () => {
 
     const old = { ...established, sellerPaidSalesBefore: 0, orderCreatedAt: new Date(NOW.getTime() - 15 * DAY) };
     expect(evaluateRiskySalePayoutHold(old, NOW)).toMatchObject({ held: false, reasons: ["new_seller"] });
+  });
+});
+
+
+describe("flagPhoneVerificationNeeded", () => {
+  it("flags an unverified, unflagged buyer so the app shows the verify screen", async () => {
+    updateMany.mockReset().mockResolvedValue({ count: 1 });
+    clearCache.mockReset();
+    twilioConfigured.mockReturnValue(true);
+    expect(await flagPhoneVerificationNeeded("u1")).toBe(true);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: "u1", phoneVerifiedAt: null, phoneVerificationRequired: false },
+      data: { phoneVerificationRequired: true },
+    });
+    expect(clearCache).toHaveBeenCalledWith("u1");
+  });
+
+  it("does nothing when the buyer is already flagged or verified", async () => {
+    updateMany.mockReset().mockResolvedValue({ count: 0 });
+    clearCache.mockReset();
+    twilioConfigured.mockReturnValue(true);
+    expect(await flagPhoneVerificationNeeded("u1")).toBe(false);
+    expect(clearCache).not.toHaveBeenCalled();
+  });
+
+  it("never flags when text messages are not set up (the buyer would have no way to verify)", async () => {
+    updateMany.mockReset();
+    twilioConfigured.mockReturnValue(false);
+    expect(await flagPhoneVerificationNeeded("u1")).toBe(false);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("swallows database errors", async () => {
+    updateMany.mockReset().mockRejectedValue(new Error("db down"));
+    twilioConfigured.mockReturnValue(true);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(flagPhoneVerificationNeeded("u1")).resolves.toBe(false);
   });
 });
