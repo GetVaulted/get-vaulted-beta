@@ -57,7 +57,7 @@ export function HostVariantCommerceStage({
 
   if (activeVariant) {
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-28 z-[14] flex flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none absolute inset-x-0 bottom-28 top-12 z-[14] flex flex-col items-center justify-end gap-2 px-4 [[data-tt-studio]_&]:bottom-3">
         <LiveVariantSpotBoard
           item={activeBoardRow.item}
           hostMode

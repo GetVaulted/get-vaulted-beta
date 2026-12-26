@@ -259,7 +259,7 @@ export function LiveVariantSpotBoard({
   const markSoldRow = markSoldVariantId ? rows.find((r) => r.variantId === markSoldVariantId) ?? null : null;
 
   return (
-    <div className="pointer-events-auto w-full max-w-lg rounded-2xl border border-white/10 bg-zinc-950/92 p-3 shadow-xl backdrop-blur-xl">
+    <div className="pointer-events-auto flex max-h-full min-h-0 w-full max-w-lg flex-col rounded-2xl border border-white/10 bg-zinc-950/92 p-3 shadow-xl backdrop-blur-xl">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-200/80">{boardLabel}</p>
@@ -322,7 +322,7 @@ export function LiveVariantSpotBoard({
         ) : null}
       </div>
 
-      <div className="mt-3 flex max-h-[min(42vh,320px)] flex-wrap gap-2 overflow-y-auto pr-0.5">
+      <div className="mt-3 flex min-h-0 max-h-[min(42vh,320px)] flex-wrap content-start gap-2 overflow-y-auto pr-0.5">
         {rows.map((r) => {
           // Sweet 16 with sales closed: unsold teams can't be bought any more (draft pool).
           const salesClosedOpenTile = sweet16Closed && !r.sold && !r.unavailable;
