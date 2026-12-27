@@ -9,6 +9,7 @@ import {
 import { sellerFulfillmentOrdersWhere } from "@/lib/seller-fulfillment-orders";
 import { resolveAccountSellerUserId } from "@/lib/resolve-account-seller-user";
 import { prisma } from "@/lib/prisma";
+import { labelPurchasesPausedResponse } from "@/lib/label-purchase-gate";
 
 export const runtime = "nodejs";
 
@@ -32,6 +33,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ orderId: stri
   try {
     await regenerateSellerOrderShippingLabel(orderId);
   } catch (e) {
+    const paused = labelPurchasesPausedResponse(e);
+    if (paused) return paused;
     const msg = e instanceof Error ? e.message : String(e);
     if (msg === "ORDER_NOT_FOUND") return NextResponse.json({ error: "Order not found." }, { status: 404 });
     if (msg === "UNPAID") {

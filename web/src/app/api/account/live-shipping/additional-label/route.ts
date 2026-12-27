@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { resolveAccountUserId } from "@/lib/resolve-account-auth";
 import { parseCreateLabelRequestBody } from "@/lib/shippo-label-format";
+import { labelPurchasesPausedResponse } from "@/lib/label-purchase-gate";
 import { generateAdditionalBundledLabelForSession } from "@/services/shipping/bundled-labels";
 
 export const runtime = "nodejs";
@@ -81,6 +82,8 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
+    const paused = labelPurchasesPausedResponse(e);
+    if (paused) return paused;
     const code = e instanceof Error ? e.message : "UNKNOWN";
     const status = CLIENT_ERROR_STATUS[code];
     if (status) {

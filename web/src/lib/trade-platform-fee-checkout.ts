@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { areLabelPurchasesPaused, LABEL_PURCHASES_PAUSED_MESSAGE } from "@/lib/label-purchase-gate";
 import { publicSiteBaseUrl } from "@/lib/live-room-share-metadata";
 import { getStripe, isStripeConfigured } from "@/lib/stripe";
 import { stripeCheckoutSessionPaymentOptions } from "@/lib/stripe-payment-method-config";
@@ -50,6 +51,11 @@ export async function createTradePlatformFeeCheckout(args: {
     : Boolean(offer.recipientPlatformFeePaidAt);
   if (alreadyPaid) {
     return { ok: true, url: null, alreadyPaid: true };
+  }
+
+  // Checkout charges for, and then buys, the shipping label — so refuse up front while labels are paused.
+  if (await areLabelPurchasesPaused()) {
+    return { ok: false, error: LABEL_PURCHASES_PAUSED_MESSAGE, status: 503 };
   }
 
   const quoteResult = await fetchTradeOutboundShippingQuote({

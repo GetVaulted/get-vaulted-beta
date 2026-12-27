@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { assertLabelPurchasesAllowed } from "@/lib/label-purchase-gate";
 import { orderHasPurchasedLabel } from "@/lib/seller-shipping-label-state";
 import { isShippoConfigured, shippoGetTransaction, type ShippoTransaction } from "@/lib/shippo";
 import {
@@ -176,6 +177,9 @@ export async function regenerateSellerOrderShippingLabel(orderId: string): Promi
 
   const afterRepair = await enrichSellerOrderLabelFromShippo(order);
   if (afterRepair.labelUrl?.trim()) return;
+
+  // Checked before the broken label is cleared below, so a pause never leaves an order without one.
+  await assertLabelPurchasesAllowed();
 
   const priorShippoTransactionId = order.shippoTransactionId?.trim() || null;
 
