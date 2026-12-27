@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveAccountUserId } from "@/lib/resolve-account-auth";
+import { labelPurchasesPausedResponse } from "@/lib/label-purchase-gate";
 import { generateBundledShippoLabelForSession } from "@/services/shipping/bundled-labels";
 import { parseCreateLabelRequestBody } from "@/lib/shippo-label-format";
 import { SELLER_SHIPPO_CONTACT_MISSING, BUYER_SHIPPO_CONTACT_MISSING } from "@/lib/shippo-label-contacts";
@@ -59,6 +60,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ sessionId: str
     }
     return NextResponse.json(result);
   } catch (e) {
+    const paused = labelPurchasesPausedResponse(e);
+    if (paused) return paused;
     const msg = e instanceof Error ? e.message : String(e);
     const code = msg;
     if (code === "SESSION_NOT_FOUND") {

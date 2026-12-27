@@ -14,6 +14,12 @@ export const ADMIN_SETTINGS = [
     help: "When on, the in-app Play button sends video through Agora instead of AWS IVS, and buyers watch through Agora too (app version with Agora support required; older app versions show a message and sellers can use OBS or an RTMP app instead). Shows already running keep their provider. Off by default.",
     envFallback: "LIVE_VIDEO_USE_CLOUDFLARE",
   },
+  {
+    key: "shipping_labels_paused",
+    label: "Pause shipping label purchases",
+    help: "When on, nobody can buy a new shipping label (sales, live shows, trades). They see a 'shipping labels are being upgraded' message and nothing is bought or charged. Existing labels, printing and tracking keep working. Turn this on while switching to USPS labels. Off by default.",
+    envFallback: "SHIPPING_LABELS_PAUSED",
+  },
 ] as const;
 
 export type AdminSettingKey = (typeof ADMIN_SETTINGS)[number]["key"];

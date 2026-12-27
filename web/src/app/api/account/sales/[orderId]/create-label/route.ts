@@ -6,6 +6,7 @@ import { resolveAccountSellerUserId } from "@/lib/resolve-account-seller-user";
 import { fulfillOrderShippingAfterPayment } from "@/services/shipping";
 import { parseCreateLabelRequestBody } from "@/lib/shippo-label-format";
 import { SELLER_SHIPPO_CONTACT_MISSING, BUYER_SHIPPO_CONTACT_MISSING } from "@/lib/shippo-label-contacts";
+import { labelPurchasesPausedResponse } from "@/lib/label-purchase-gate";
 import { processLabelCreatedPayoutEvaluation } from "@/services/payout/process-payout-tier-events";
 
 export const runtime = "nodejs";
@@ -108,6 +109,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ orderId: strin
         : undefined;
     await fulfillOrderShippingAfterPayment(order.id, { labelFormat, manualParcel });
   } catch (e) {
+    const paused = labelPurchasesPausedResponse(e);
+    if (paused) return paused;
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[create-label]", e);
     if (msg === "SHIPPO_NOT_CONFIGURED") {

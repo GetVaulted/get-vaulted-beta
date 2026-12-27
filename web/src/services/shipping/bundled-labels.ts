@@ -10,6 +10,7 @@
 import { createNotification } from "@/lib/notifications";
 import { SELLER_COMMERCE_KIND, logSellerCommerceEvent } from "@/lib/seller-commerce-event";
 import { prisma } from "@/lib/prisma";
+import { assertLabelPurchasesAllowed } from "@/lib/label-purchase-gate";
 import {
   BUYER_SHIPPO_CONTACT_MISSING,
   resolveBuyerShippoContact,
@@ -334,6 +335,9 @@ export async function generateBundledShippoLabelForSession(
       orderIds: [...labeledIds],
     };
   }
+
+  // Returning an already-bought label (above) is always fine; buying a new one is what a pause stops.
+  await assertLabelPurchasesAllowed();
 
   const eligible = filterEligibleBundledOrders(session.orders as SessionOrder[]);
   if (eligible.length === 0) {
@@ -1107,6 +1111,7 @@ export async function generateAdditionalBundledLabelForSession(
     preferredRate?: { objectId?: string | null; carrier?: string | null; service?: string | null };
   },
 ): Promise<AdditionalBundledLabelResult> {
+  await assertLabelPurchasesAllowed();
   if (!isShippoConfigured()) throw new Error("SHIPPO_NOT_CONFIGURED");
 
   const p = options.parcel;

@@ -3,6 +3,7 @@ import { scheduleOrderLifecycleEmail } from "@/lib/order-lifecycle-email";
 import { emitOrderLifecycleSync } from "@/lib/marketplace/ecosystem-sync";
 import { SELLER_COMMERCE_KIND, logSellerCommerceEvent } from "@/lib/seller-commerce-event";
 import { prisma } from "@/lib/prisma";
+import { assertLabelPurchasesAllowed } from "@/lib/label-purchase-gate";
 import {
   assertBuyerShippoContact,
   assertSellerShippoContact,
@@ -34,6 +35,7 @@ export async function fulfillOrderShippingAfterPayment(
     purpose?: "initial" | "replacement" | "additional_package";
   },
 ): Promise<void> {
+  await assertLabelPurchasesAllowed();
   if (!isShippoConfigured()) {
     throw new Error("SHIPPO_NOT_CONFIGURED");
   }
