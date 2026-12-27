@@ -1,3 +1,5 @@
+import { isOwnUspsLabelUrl } from "@/lib/usps/label-url";
+
 /** Seller-facing label print / purchase format. */
 export type SellerLabelPrintFormat = "letter" | "thermal_4x6";
 
@@ -36,6 +38,8 @@ export function buildLabelPrintPagePath(labelUrl: string, format: SellerLabelPri
 
 /** Restrict print proxy to known Shippo label hosts (avoid open redirects). */
 export function isAllowedShippoLabelUrl(raw: string): boolean {
+  // Labels bought directly from USPS are stored and served by us, so they get the same print treatment.
+  if (isOwnUspsLabelUrl(raw)) return true;
   try {
     const u = new URL(raw);
     if (u.protocol !== "https:") return false;

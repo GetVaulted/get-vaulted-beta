@@ -34,3 +34,13 @@ Start with `USPS_API_BASE=https://apis-tem.usps.com` so nothing real is bought w
 
 Admin → Settings → **Check USPS connection**. It confirms the settings are present, that USPS accepts the
 client ID/secret, and that the payment account is authorized for labels. It buys nothing and shows no secrets.
+
+## Turning USPS labels on (Admin → Settings → "Buy shipping labels from USPS")
+
+The switch is **off** by default, so labels keep coming from Shippo. When it is on, a seller's "Create label"
+buys a USPS Ground Advantage label directly. Get Vaulted pays the postage and nothing is charged back to the
+seller. The label PDF is stored in the `UspsLabelFile` table and printed from
+`/api/labels/usps/<long random token>`.
+
+Before turning it on: the "Check USPS connection" button must pass, and the rest of the USPS cutover (live-show
+labels, USPS tracking updates, Get Vaulted keeping the buyer shipping charge) must be in place.

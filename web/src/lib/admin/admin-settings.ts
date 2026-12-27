@@ -20,6 +20,12 @@ export const ADMIN_SETTINGS = [
     help: "When on, nobody can buy a new shipping label (sales, live shows, trades). They see a 'shipping labels are being upgraded' message and nothing is bought or charged. Existing labels, printing and tracking keep working. Turn this on while switching to USPS labels. Off by default.",
     envFallback: "SHIPPING_LABELS_PAUSED",
   },
+  {
+    key: "use_usps_labels",
+    label: "Buy shipping labels from USPS",
+    help: "When on, new order labels are bought directly from USPS and Get Vaulted pays the postage (nothing is clawed back from the seller). When off, labels come from Shippo as before. Do NOT turn this on until the USPS keys pass 'Check USPS connection' and the rest of the USPS cutover is done. Off by default.",
+    envFallback: "USE_USPS_LABELS",
+  },
 ] as const;
 
 export type AdminSettingKey = (typeof ADMIN_SETTINGS)[number]["key"];
