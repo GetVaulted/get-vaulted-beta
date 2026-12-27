@@ -44,3 +44,11 @@ seller. The label PDF is stored in the `UspsLabelFile` table and printed from
 
 Before turning it on: the "Check USPS connection" button must pass, and the rest of the USPS cutover (live-show
 labels, USPS tracking updates, Get Vaulted keeping the buyer shipping charge) must be in place.
+
+## Tracking updates
+
+Labels bought from USPS are checked by `netlify/functions/usps-tracking-cron.ts` every 15 minutes
+(`POST /api/cron/usps-tracking`, protected by `CRON_SECRET`). Each run looks up a small batch, oldest-checked
+first, and moves the order along (shipped, in transit, out for delivery, delivered) exactly like the Shippo
+webhook does. New USPS apps only get a small number of tracking lookups per hour, so the batch defaults to
+12 per run; ask USPS (the "Email Us" request) to raise the quota, then set `USPS_TRACKING_MAX_PER_RUN`.
