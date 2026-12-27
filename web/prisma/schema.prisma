@@ -3591,7 +3591,14 @@ model UspsLabelFile {
   idempotencyKey String?
   canceledAt     DateTime?
   createdAt      DateTime  @default(now())
+  /// Last time the USPS tracking sync looked at this label (oldest-checked labels are polled first).
+  trackingCheckedAt DateTime?
+  /// Newest USPS status we saw (pre_transit, in_transit, out_for_delivery, delivered, returned, ...).
+  lastTrackingStatus String?
+  /// True once the package is delivered/returned, or the label is too old to keep polling.
+  trackingDone   Boolean   @default(false)
 
   @@index([orderId])
   @@index([trackingNumber])
+  @@index([trackingDone, trackingCheckedAt])
 }
