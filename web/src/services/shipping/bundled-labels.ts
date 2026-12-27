@@ -10,6 +10,9 @@
 import { createNotification } from "@/lib/notifications";
 import { SELLER_COMMERCE_KIND, logSellerCommerceEvent } from "@/lib/seller-commerce-event";
 import { prisma } from "@/lib/prisma";
+import { isUspsConfigured } from "@/lib/usps/config";
+import type { UspsAddress } from "@/lib/usps/labels";
+import { buyUspsLabelForOrder, parcelToUspsUnits, shouldUseUspsLabels } from "@/lib/usps/order-label";
 import { assertLabelPurchasesAllowed } from "@/lib/label-purchase-gate";
 import {
   BUYER_SHIPPO_CONTACT_MISSING,
@@ -235,7 +238,11 @@ export async function generateBundledShippoLabelForSession(
     selectedRateObjectId?: string;
   },
 ): Promise<GenerateBundledShippoLabelResult> {
-  if (!isShippoConfigured()) {
+  // "Buy shipping labels from USPS" switch (Admin → Settings). Off = Shippo, exactly as before.
+  const useUsps = await shouldUseUspsLabels();
+  if (useUsps) {
+    if (!isUspsConfigured()) throw new Error("USPS_NOT_CONFIGURED");
+  } else if (!isShippoConfigured()) {
     throw new Error("SHIPPO_NOT_CONFIGURED");
   }
 
@@ -388,7 +395,8 @@ export async function generateBundledShippoLabelForSession(
     addressEmail: from.defaultShipFromAddress?.email,
     addressPhone: from.defaultShipFromAddress?.phone,
   });
-  if (!sellerContact) {
+  // USPS does not need a phone or email on the label; Shippo does.
+  if (!useUsps && !sellerContact) {
     throw new Error(SELLER_SHIPPO_CONTACT_MISSING);
   }
 
@@ -397,7 +405,7 @@ export async function generateBundledShippoLabelForSession(
     addressEmail: firstOrder.buyerAddress?.email,
     addressPhone: firstOrder.buyerAddress?.phone,
   });
-  if (!buyerContact) {
+  if (!useUsps && !buyerContact) {
     throw new Error(BUYER_SHIPPO_CONTACT_MISSING);
   }
 
@@ -415,7 +423,7 @@ export async function generateBundledShippoLabelForSession(
       zip: from.shipFromZip,
       country: from.shipFromCountry,
     },
-    sellerContact,
+    sellerContact ?? {},
   );
   const addressTo: ShippoAddress = withShippoContact(
     {
@@ -427,8 +435,28 @@ export async function generateBundledShippoLabelForSession(
       zip: first.shipZip,
       country: first.shipCountry,
     },
-    buyerContact,
+    buyerContact ?? {},
   );
+
+  const uspsFrom: UspsAddress = {
+    name: from.shipFromName || "Seller",
+    street: from.shipFromStreet,
+    city: from.shipFromCity,
+    state: from.shipFromState,
+    zip: from.shipFromZip,
+    phone: sellerContact?.phone ?? null,
+    email: sellerContact?.email ?? null,
+  };
+  const uspsTo: UspsAddress = {
+    name: first.shipRecipientName,
+    company: buyerUsernameRef || null,
+    street: first.shipAddress,
+    city: first.shipCity,
+    state: first.shipState,
+    zip: first.shipZip,
+    phone: buyerContact?.phone ?? null,
+    email: buyerContact?.email ?? null,
+  };
 
   const listings = eligible.map((o) => o.listing);
 
@@ -541,6 +569,49 @@ export async function generateBundledShippoLabelForSession(
   try {
     for (const group of packageGroups) {
       const parcel = buildParcelFromPackageGroup(group);
+
+      if (useUsps) {
+        // Get Vaulted buys the label and pays the postage. No seller claw-back and no label-finance
+        // ledger row, because nothing is owed by the seller.
+        const bought = await buyUspsLabelForOrder({
+          orderId: first.id,
+          purpose: group.packageIndex > 0 ? "additional_package" : "initial",
+          from: uspsFrom,
+          to: uspsTo,
+          parcel: parcelToUspsUnits(parcel),
+        });
+        await prisma.shipmentPackage.create({
+          data: {
+            liveShippingSessionId: sessionId,
+            packageIndex: group.packageIndex,
+            weightOz: group.weightOz,
+            lengthIn: group.lengthIn,
+            widthIn: group.widthIn,
+            heightIn: group.heightIn,
+            shippoShipmentId: null,
+            shippoRateId: null,
+            shippoTransactionId: bought.transactionId,
+            carrier: bought.carrier,
+            serviceLevel: bought.service,
+            trackingNumber: bought.trackingNumber,
+            labelUrl: bought.labelUrl,
+            // What Get Vaulted paid lives on the stored USPS label; it is never a seller cost.
+            labelCostCents: 0,
+            status: "label_created",
+          },
+        });
+        if (group.packageIndex === 0) {
+          primaryShipmentId = null;
+          primaryTxIds.push(bought.transactionId);
+          primaryLabelUrls.push(bought.labelUrl);
+          primaryTracking = bought.trackingNumber;
+          primaryTrackingUrl = bought.trackingUrl;
+          primaryCarrier = bought.carrier;
+          primaryService = bought.service;
+        }
+        continue;
+      }
+
       const shipment = (await shippoCreateShipment({
         address_from: addressFrom,
         address_to: addressTo,
@@ -860,7 +931,7 @@ export async function generateBundledShippoLabelForSession(
       orderIds: eligible.map((o) => o.id),
     };
   } catch (e) {
-    console.error(`[shippo] bundled label failed session ${sessionId}`, e);
+    console.error(`[${useUsps ? "usps" : "shippo"}] bundled label failed session ${sessionId}`, e);
     await prisma.$transaction(
       eligible.map((o) =>
         prisma.order.update({
@@ -881,7 +952,7 @@ export async function generateBundledShippoLabelForSession(
         orderId: o.id,
         kind: SELLER_COMMERCE_KIND.fulfillmentException,
         title: "Bundled shipping exception",
-        body: `Shippo could not create the live bundle label for “${lt}”. ${errMsg.slice(0, 200)}`,
+        body: `${useUsps ? "USPS" : "Shippo"} could not create the live bundle label for “${lt}”. ${errMsg.slice(0, 200)}`,
       });
     }
     throw e;
@@ -990,7 +1061,7 @@ export async function previewBundledShippoRatesForSession(
       zip: from.shipFromZip,
       country: from.shipFromCountry,
     },
-    sellerContact,
+    sellerContact ?? {},
   );
   const addressTo: ShippoAddress = withShippoContact(
     {
@@ -1001,7 +1072,7 @@ export async function previewBundledShippoRatesForSession(
       zip: first.shipZip,
       country: first.shipCountry,
     },
-    buyerContact,
+    buyerContact ?? {},
   );
 
   const shippoParcel: ShippoParcel = {
@@ -1112,7 +1183,12 @@ export async function generateAdditionalBundledLabelForSession(
   },
 ): Promise<AdditionalBundledLabelResult> {
   await assertLabelPurchasesAllowed();
-  if (!isShippoConfigured()) throw new Error("SHIPPO_NOT_CONFIGURED");
+  const useUsps = await shouldUseUspsLabels();
+  if (useUsps) {
+    if (!isUspsConfigured()) throw new Error("USPS_NOT_CONFIGURED");
+  } else if (!isShippoConfigured()) {
+    throw new Error("SHIPPO_NOT_CONFIGURED");
+  }
 
   const p = options.parcel;
   if (![p.weightOz, p.lengthIn, p.widthIn, p.heightIn].every((n) => Number.isFinite(n) && n > 0) || p.weightOz > 1120) {
@@ -1207,13 +1283,13 @@ export async function generateAdditionalBundledLabelForSession(
     addressEmail: from.defaultShipFromAddress?.email,
     addressPhone: from.defaultShipFromAddress?.phone,
   });
-  if (!sellerContact) throw new Error(SELLER_SHIPPO_CONTACT_MISSING);
+  if (!useUsps && !sellerContact) throw new Error(SELLER_SHIPPO_CONTACT_MISSING);
   const buyerContact = resolveBuyerShippoContact({
     userEmail: firstOrder.buyer.email,
     addressEmail: firstOrder.buyerAddress?.email,
     addressPhone: firstOrder.buyerAddress?.phone,
   });
-  if (!buyerContact) throw new Error(BUYER_SHIPPO_CONTACT_MISSING);
+  if (!useUsps && !buyerContact) throw new Error(BUYER_SHIPPO_CONTACT_MISSING);
 
   const buyerUsernameRef = normalizeUsernameForShippoLabel(firstOrder.buyer.username);
   const nextIndex = session.packages.reduce((m, pkg) => Math.max(m, pkg.packageIndex), -1) + 1;
@@ -1230,7 +1306,7 @@ export async function generateAdditionalBundledLabelForSession(
       zip: from.shipFromZip,
       country: from.shipFromCountry,
     },
-    sellerContact,
+    sellerContact ?? {},
   );
   const addressTo: ShippoAddress = withShippoContact(
     {
@@ -1242,7 +1318,7 @@ export async function generateAdditionalBundledLabelForSession(
       zip: first.shipZip,
       country: first.shipCountry,
     },
-    buyerContact,
+    buyerContact ?? {},
   );
 
   const parcel = buildParcelFromPackageGroup({
@@ -1253,6 +1329,90 @@ export async function generateAdditionalBundledLabelForSession(
     widthIn: p.widthIn,
     heightIn: p.heightIn,
   });
+
+  const notifyAdditionalLabel = async (trackingNumber: string | null): Promise<void> => {
+    const tn = trackingNumber ? ` Tracking: ${trackingNumber}.` : "";
+    try {
+      await createNotification(prisma, {
+        userId: firstOrder.buyerId,
+        type: "order_label_created",
+        title: "Another package is on the way",
+        body: `Your wins from this live show ship in more than one box. Package ${boughtCount + 1} of ${maxPackages} has a label.${tn}`,
+        href: `/orders/${encodeURIComponent(firstOrder.id)}`,
+      });
+      await createNotification(prisma, {
+        userId: session.sellerId,
+        type: "seller_label_created",
+        title: "Extra label ready",
+        body: `Label ${boughtCount + 1} of up to ${maxPackages} was purchased for @${firstOrder.buyer.username}.${tn}`,
+        href: `/account/sales`,
+      });
+    } catch (notifyErr) {
+      console.warn("[shipping] additional label notifications failed", notifyErr);
+    }
+  };
+
+  if (useUsps) {
+    // Get Vaulted buys the label and pays the postage. Nothing is charged back to the seller, and no
+    // label-finance row is written because the seller owes nothing.
+    const bought = await buyUspsLabelForOrder({
+      orderId: first.id,
+      purpose: "additional_package",
+      from: {
+        name: from.shipFromName || "Seller",
+        street: from.shipFromStreet,
+        city: from.shipFromCity,
+        state: from.shipFromState,
+        zip: from.shipFromZip,
+        phone: sellerContact?.phone ?? null,
+        email: sellerContact?.email ?? null,
+      },
+      to: {
+        name: first.shipRecipientName,
+        company: buyerUsernameRef || null,
+        street: first.shipAddress,
+        city: first.shipCity,
+        state: first.shipState,
+        zip: first.shipZip,
+        phone: buyerContact?.phone ?? null,
+        email: buyerContact?.email ?? null,
+      },
+      parcel: parcelToUspsUnits(parcel),
+    });
+    await prisma.shipmentPackage.create({
+      data: {
+        liveShippingSessionId: sessionId,
+        packageIndex: nextIndex,
+        weightOz: p.weightOz,
+        lengthIn: p.lengthIn,
+        widthIn: p.widthIn,
+        heightIn: p.heightIn,
+        shippoShipmentId: null,
+        shippoRateId: null,
+        shippoTransactionId: bought.transactionId,
+        carrier: bought.carrier,
+        serviceLevel: bought.service,
+        trackingNumber: bought.trackingNumber,
+        labelUrl: bought.labelUrl,
+        labelCostCents: 0,
+        status: "label_created",
+      },
+    });
+    await notifyAdditionalLabel(bought.trackingNumber);
+    return {
+      shippoShipmentId: "",
+      shippoTransactionId: bought.transactionId,
+      labelUrl: bought.labelUrl,
+      trackingNumber: bought.trackingNumber,
+      trackingUrl: bought.trackingUrl,
+      carrier: bought.carrier,
+      service: bought.service,
+      shippingLabelCostCents: 0,
+      packageIndex: nextIndex,
+      packagesBought: boughtCount + 1,
+      maxPackages,
+    };
+  }
 
   const shipment = (await shippoCreateShipment({
     address_from: addressFrom,
@@ -1429,25 +1589,7 @@ export async function generateAdditionalBundledLabelForSession(
   }
 
   const trackingNumber = tx.tracking_number ?? null;
-  const tn = trackingNumber ? ` Tracking: ${trackingNumber}.` : "";
-  try {
-    await createNotification(prisma, {
-      userId: firstOrder.buyerId,
-      type: "order_label_created",
-      title: "Another package is on the way",
-      body: `Your wins from this live show ship in more than one box. Package ${boughtCount + 1} of ${maxPackages} has a label.${tn}`,
-      href: `/orders/${encodeURIComponent(firstOrder.id)}`,
-    });
-    await createNotification(prisma, {
-      userId: session.sellerId,
-      type: "seller_label_created",
-      title: "Extra label ready",
-      body: `Label ${boughtCount + 1} of up to ${maxPackages} was purchased for @${firstOrder.buyer.username}.${tn}`,
-      href: `/account/sales`,
-    });
-  } catch (notifyErr) {
-    console.warn("[shippo] additional label notifications failed", notifyErr);
-  }
+  await notifyAdditionalLabel(trackingNumber);
 
   return {
     shippoShipmentId: sid,

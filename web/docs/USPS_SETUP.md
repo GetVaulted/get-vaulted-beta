@@ -52,3 +52,10 @@ Labels bought from USPS are checked by `netlify/functions/usps-tracking-cron.ts`
 first, and moves the order along (shipped, in transit, out for delivery, delivered) exactly like the Shippo
 webhook does. New USPS apps only get a small number of tracking lookups per hour, so the batch defaults to
 12 per run; ask USPS (the "Email Us" request) to raise the quota, then set `USPS_TRACKING_MAX_PER_RUN`.
+
+## Live-show labels
+
+With the USPS switch on, live-show bundle labels (every package) and the extra Surprise Set labels are bought from
+USPS too. Get Vaulted pays the postage, nothing is charged back to the seller, and no label-finance ledger row is
+written. Orders in one bundle share one tracking number, so the tracking sync updates all of them together.
+Extra packages have no order of their own, so they are not polled.

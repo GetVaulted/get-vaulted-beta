@@ -7,6 +7,9 @@ import { applyCarrierProgressToOrder } from "@/services/shipping/carrier-progres
 /** Stop polling a label this long after it was bought, delivered or not. */
 const GIVE_UP_AFTER_MS = 75 * 24 * 60 * 60 * 1000;
 
+/** How long a label may sit with no matching order before we stop polling it. */
+const NO_ORDER_GRACE_MS = 15 * 60 * 1000;
+
 /**
  * USPS only allows a limited number of tracking lookups per hour on a new account, so each run checks a
  * small batch, oldest-checked first. Raise USPS_TRACKING_MAX_PER_RUN after USPS raises your quota.
@@ -69,16 +72,41 @@ export async function syncUspsTracking(opts?: { limit?: number; now?: Date }): P
 
   const now = opts?.now ?? new Date();
   const labels = await prisma.uspsLabelFile.findMany({
-    where: { trackingDone: false, canceledAt: null, orderId: { not: null } },
+    where: { trackingDone: false, canceledAt: null },
     orderBy: [{ trackingCheckedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
     take: opts?.limit ?? uspsTrackingBatchSize(),
-    select: { id: true, orderId: true, trackingNumber: true, createdAt: true },
+    select: { id: true, trackingNumber: true, createdAt: true },
   });
 
   for (const label of labels) {
-    if (!label.orderId) continue;
-    const tooOld = now.getTime() - label.createdAt.getTime() > GIVE_UP_AFTER_MS;
+    const ageMs = now.getTime() - label.createdAt.getTime();
+    const tooOld = ageMs > GIVE_UP_AFTER_MS;
     try {
+      // One live-show bundle label is shared by several orders, so look orders up by tracking number.
+      const orders = await prisma.order.findMany({
+        where: { trackingNumber: label.trackingNumber, paymentStatus: "paid" },
+        select: {
+          id: true,
+          buyerId: true,
+          sellerId: true,
+          listingId: true,
+          status: true,
+          paymentStatus: true,
+          fulfillmentStatus: true,
+          shippedAt: true,
+          carrierAcceptedAt: true,
+          listing: { select: { title: true } },
+        },
+      });
+      if (orders.length === 0) {
+        // An extra package in a bundle has no order of its own. Wait a few minutes in case the order row is
+        // still being saved, then stop polling it so it does not use up the hourly lookup quota.
+        if (ageMs > NO_ORDER_GRACE_MS) {
+          await prisma.uspsLabelFile.update({ where: { id: label.id }, data: { trackingCheckedAt: now, trackingDone: true } });
+        }
+        continue;
+      }
+
       const tracking = await getUspsTracking(label.trackingNumber);
       report.checked += 1;
 
@@ -95,23 +123,9 @@ export async function syncUspsTracking(opts?: { limit?: number; now?: Date }): P
       const mapped = fulfillmentForUspsStatus(tracking.status);
       let changed = false;
       if (mapped) {
-        const order = await prisma.order.findFirst({
-          where: { id: label.orderId, paymentStatus: "paid" },
-          select: {
-            id: true,
-            buyerId: true,
-            sellerId: true,
-            listingId: true,
-            status: true,
-            paymentStatus: true,
-            fulfillmentStatus: true,
-            shippedAt: true,
-            carrierAcceptedAt: true,
-            listing: { select: { title: true } },
-          },
-        });
-        if (order && order.fulfillmentStatus !== mapped) {
-          changed = await applyCarrierProgressToOrder(order, mapped, shippingStatusForUsps(tracking.status));
+        for (const order of orders) {
+          if (order.fulfillmentStatus === mapped) continue;
+          if (await applyCarrierProgressToOrder(order, mapped, shippingStatusForUsps(tracking.status))) changed = true;
         }
       }
       if (changed) report.updated += 1;
