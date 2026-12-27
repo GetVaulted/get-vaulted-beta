@@ -2,10 +2,17 @@ import { NextResponse } from "next/server";
 import { resolveAccountUserId } from "@/lib/resolve-account-auth";
 import { resolveShippoAutocompleteAddress } from "@/lib/shippo-address-autocomplete";
 import { isShippoConfigured } from "@/lib/shippo";
+import { shouldUseUspsLabels } from "@/lib/usps/order-label";
 
 export async function GET(req: Request) {
   const auth = await resolveAccountUserId(req, { skipStripeSiblingSync: true });
   if (auth instanceof NextResponse) return auth;
+
+  // Type-ahead came from Shippo. Once labels are bought from USPS there is no type-ahead: people type the
+  // full address and USPS checks it on save. Older app versions still call this and simply get "off".
+  if (await shouldUseUspsLabels()) {
+    return NextResponse.json({ error: "Address autocomplete is not available." }, { status: 503 });
+  }
 
   const url = new URL(req.url);
   const id = (url.searchParams.get("id") ?? "").trim();

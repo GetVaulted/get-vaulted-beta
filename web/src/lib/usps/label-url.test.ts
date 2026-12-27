@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAllowedShippoLabelUrl } from "@/lib/shippo-label-format";
 import {
   buildUspsLabelUrl,
@@ -11,6 +11,15 @@ import {
 const TOKEN = "a".repeat(64);
 
 describe("USPS label links", () => {
+  // A developer's local .env may point the site at http://localhost; these tests are about the live https site.
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://shopgetvaulted.com");
+    vi.stubEnv("NEXTAUTH_URL", "https://shopgetvaulted.com");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("builds a link that the print proxy and print page accept", () => {
     const url = buildUspsLabelUrl(TOKEN);
     expect(url.startsWith("https://")).toBe(true);
