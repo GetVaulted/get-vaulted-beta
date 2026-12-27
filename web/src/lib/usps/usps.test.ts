@@ -188,7 +188,12 @@ describe("usps rates, addresses, tracking", () => {
     const { standardizeUspsAddress } = await import("./addresses");
     handlers.push(oauth, () => json(200, { address: { streetAddress: "2 OAK AVE", secondaryAddress: "APT 3", city: "DENVER", state: "CO", ZIPCode: "80202", ZIPPlus4: "1234" } }));
     const ok = await standardizeUspsAddress({ street: "2 oak ave", street2: "apt 3", city: "denver", state: "co" });
-    expect(ok).toEqual({ ok: true, address: { street: "2 OAK AVE", street2: "APT 3", city: "DENVER", state: "CO", zip: "80202", zip4: "1234" } });
+    expect(ok).toEqual({
+      ok: true,
+      address: { street: "2 OAK AVE", street2: "APT 3", city: "DENVER", state: "CO", zip: "80202", zip4: "1234" },
+      dpv: null,
+      notes: [],
+    });
     handlers.push(() => json(400, { error: { message: "Address Not Found." } }));
     expect(await standardizeUspsAddress({ street: "0 Nowhere", city: "x", state: "CO" })).toEqual({ ok: false, reason: "Address Not Found." });
   });

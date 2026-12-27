@@ -59,3 +59,13 @@ With the USPS switch on, live-show bundle labels (every package) and the extra S
 USPS too. Get Vaulted pays the postage, nothing is charged back to the seller, and no label-finance ledger row is
 written. Orders in one bundle share one tracking number, so the tracking sync updates all of them together.
 Extra packages have no order of their own, so they are not polled.
+
+
+## Address checks
+
+Once "Buy shipping labels from USPS" is on, addresses are checked with USPS when they are saved
+(shipping and ship-from addresses, seller setup). People type the full address; USPS fixes the ZIP,
+street suffix and similar, and rejects an address it cannot find or one that is missing an
+apartment/unit number. This uses the same USPS keys and is free. If USPS is slow or rate-limited the
+address is saved as "not verified" instead of blocking the person. There is no type-ahead: the
+Shippo autocomplete turns off at the same moment (older app versions just show a plain form).

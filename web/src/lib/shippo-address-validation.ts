@@ -1,5 +1,8 @@
 import { normalizeUsStateCode } from "@/lib/us-state-code";
 import { isShippoConfigured, shippoValidateAddress, type ShippoValidatedAddressResponse } from "@/lib/shippo";
+import { isUspsConfigured } from "@/lib/usps/config";
+import { standardizeUspsAddress } from "@/lib/usps/addresses";
+import { shouldUseUspsLabels } from "@/lib/usps/order-label";
 
 export type AddressFieldsForVerification = {
   fullName: string;
@@ -87,10 +90,69 @@ function shippoSaysValid(response: ShippoValidatedAddressResponse): boolean {
   return true;
 }
 
-/** Verify a ship-to / ship-from address with Shippo when configured. */
+function squash(v: string | null | undefined): string {
+  return (v ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+}
+
+/**
+ * Check a US address with USPS when labels are bought from USPS.
+ *
+ * - Not configured, or not a US address: accepted but marked unverified.
+ * - USPS cannot find it: rejected with USPS's reason.
+ * - USPS says a unit/apartment number is missing: rejected with a clear message.
+ * - USPS is slow, rate-limited or down: accepted but marked unverified. A hiccup on their side must
+ *   not stop someone from saving an address or checking out.
+ * - USPS only changed the capital letters: the person's own spelling is kept and it does not count as a correction.
+ */
+async function verifyAddressWithUsps(input: AddressFieldsForVerification): Promise<AddressVerificationResult> {
+  const unchecked: AddressVerificationResult = { ok: true, verified: false, fields: input, corrected: false, messages: [] };
+  if (input.country !== "US" || !isUspsConfigured()) return unchecked;
+
+  let check: Awaited<ReturnType<typeof standardizeUspsAddress>>;
+  try {
+    check = await standardizeUspsAddress({
+      street: input.line1,
+      street2: input.line2,
+      city: input.city,
+      state: input.state,
+      zip: input.postalCode,
+    });
+  } catch (e) {
+    console.warn("[address-verify] USPS check unavailable; saving unverified", e instanceof Error ? e.message : String(e));
+    return unchecked;
+  }
+
+  if (!check.ok) {
+    const reason = check.reason.trim().replace(/[.\s]+$/, "");
+    const error = `${reason}. Check the street, city, state and ZIP.`;
+    return { ok: false, error, messages: [error] };
+  }
+  if (check.dpv === "D" && !input.line2?.trim()) {
+    const error = "USPS says this building needs an apartment, suite or unit number. Add it and try again.";
+    return { ok: false, error, messages: [error] };
+  }
+
+  const a = check.address;
+  const keep = (mine: string | null, usps: string | null): string | null =>
+    squash(mine) === squash(usps) ? mine : usps;
+  const fields: AddressFieldsForVerification = {
+    fullName: input.fullName,
+    line1: keep(input.line1, a.street) ?? input.line1,
+    line2: keep(input.line2, a.street2),
+    city: keep(input.city, a.city) ?? input.city,
+    state: normalizeVerifiedState(a.state, "US"),
+    postalCode: a.zip || input.postalCode,
+    country: "US",
+  };
+  return { ok: true, verified: true, fields, corrected: fieldsChanged(input, fields), messages: check.notes };
+}
+
+/** Verify a ship-to / ship-from address: with USPS once labels come from USPS, otherwise with Shippo when configured. */
 export async function verifyAddressForShipping(
   input: AddressFieldsForVerification,
 ): Promise<AddressVerificationResult> {
+  if (await shouldUseUspsLabels()) return verifyAddressWithUsps(input);
+
   if (!isShippoConfigured()) {
     return { ok: true, verified: false, fields: input, corrected: false, messages: [] };
   }
