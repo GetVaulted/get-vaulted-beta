@@ -251,8 +251,11 @@ export function VaultHostLiveChatPanel({
             ref={chatScroll.ref}
             onScroll={chatScroll.onScroll}
             data-testid="host-live-chat-messages"
-            className={`chat-messages flex min-h-0 flex-1 flex-col justify-end overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] touch-pan-y ${msgListClass}`}
+            className={`chat-messages flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] touch-pan-y ${msgListClass}`}
           >
+            {/* Pushes a short list to the bottom. (justify-end here made the older messages above the
+                top edge impossible to scroll to, so you could not scroll up to read the chat.) */}
+            <div className="mt-auto shrink-0" aria-hidden />
             {visibleMessages.length === 0 ? (
               <p className="py-8 text-center text-xs font-medium text-zinc-500">No chat messages yet.</p>
             ) : (
