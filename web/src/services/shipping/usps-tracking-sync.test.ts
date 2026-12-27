@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const labelFindMany = vi.fn();
 const labelUpdate = vi.fn();
-const orderFindFirst = vi.fn();
+const orderFindMany = vi.fn();
 const getTracking = vi.fn();
 const apply = vi.fn();
 const configured = vi.fn();
@@ -10,7 +10,7 @@ const configured = vi.fn();
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     uspsLabelFile: { findMany: (...a: unknown[]) => labelFindMany(...a), update: (...a: unknown[]) => labelUpdate(...a) },
-    order: { findFirst: (...a: unknown[]) => orderFindFirst(...a) },
+    order: { findMany: (...a: unknown[]) => orderFindMany(...a) },
   },
 }));
 vi.mock("@/lib/usps/config", () => ({ isUspsConfigured: () => configured() }));
@@ -30,14 +30,13 @@ import {
 const NOW = new Date("2026-12-27T12:00:00Z");
 const label = (n: number, createdAt = new Date("2026-12-20T12:00:00Z")) => ({
   id: `l${n}`,
-  orderId: `o${n}`,
   trackingNumber: `94001${n}`,
   createdAt,
 });
 const order = (n: number, fulfillmentStatus = "label_created") => ({ id: `o${n}`, fulfillmentStatus });
 
 beforeEach(() => {
-  [labelFindMany, labelUpdate, orderFindFirst, getTracking, apply, configured].forEach((m) => {
+  [labelFindMany, labelUpdate, orderFindMany, getTracking, apply, configured].forEach((m) => {
     m.mockReset();
   });
   configured.mockReturnValue(true);
@@ -79,7 +78,7 @@ describe("syncUspsTracking", () => {
   it("moves an order along when USPS shows a new scan", async () => {
     labelFindMany.mockResolvedValueOnce([label(1)]);
     getTracking.mockResolvedValueOnce({ status: "in_transit" });
-    orderFindFirst.mockResolvedValueOnce(order(1));
+    orderFindMany.mockResolvedValueOnce([order(1)]);
     const r = await syncUspsTracking({ now: NOW });
     expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: "o1" }), "in_transit", "TRANSIT");
     expect(r).toMatchObject({ checked: 1, updated: 1, errors: 0 });
@@ -91,7 +90,7 @@ describe("syncUspsTracking", () => {
   it("finishes a label once delivered", async () => {
     labelFindMany.mockResolvedValueOnce([label(2)]);
     getTracking.mockResolvedValueOnce({ status: "delivered" });
-    orderFindFirst.mockResolvedValueOnce(order(2, "in_transit"));
+    orderFindMany.mockResolvedValueOnce([order(2, "in_transit")]);
     const r = await syncUspsTracking({ now: NOW });
     expect(apply).toHaveBeenCalledWith(expect.anything(), "delivered", "DELIVERED");
     expect(r.delivered).toBe(1);
@@ -101,13 +100,14 @@ describe("syncUspsTracking", () => {
   it("does not touch an order that is already at that status", async () => {
     labelFindMany.mockResolvedValueOnce([label(3)]);
     getTracking.mockResolvedValueOnce({ status: "in_transit" });
-    orderFindFirst.mockResolvedValueOnce(order(3, "in_transit"));
+    orderFindMany.mockResolvedValueOnce([order(3, "in_transit")]);
     await syncUspsTracking({ now: NOW });
     expect(apply).not.toHaveBeenCalled();
   });
 
   it("waits quietly when USPS has no scan yet, and gives up on very old labels", async () => {
     labelFindMany.mockResolvedValueOnce([label(4), label(5, new Date("2026-09-01T00:00:00Z"))]);
+    orderFindMany.mockResolvedValue([order(4)]);
     getTracking.mockResolvedValue(null);
     const r = await syncUspsTracking({ now: NOW });
     expect(r.notFound).toBe(2);
@@ -119,11 +119,32 @@ describe("syncUspsTracking", () => {
 
   it("stops the run when USPS says slow down, and keeps going past other errors", async () => {
     labelFindMany.mockResolvedValueOnce([label(6), label(7), label(8)]);
+    orderFindMany.mockResolvedValue([order(6)]);
     getTracking
       .mockRejectedValueOnce(new Error("boom"))
       .mockRejectedValueOnce(new UspsApiError("rate limited", 429, null));
     const r = await syncUspsTracking({ now: NOW });
     expect(getTracking).toHaveBeenCalledTimes(2);
     expect(r).toMatchObject({ errors: 2, stoppedEarly: "rate_limited" });
+  });
+
+  it("updates every order that shares a bundle label", async () => {
+    labelFindMany.mockResolvedValueOnce([label(9)]);
+    getTracking.mockResolvedValueOnce({ status: "delivered" });
+    orderFindMany.mockResolvedValueOnce([order(9, "in_transit"), order(10, "in_transit")]);
+    const r = await syncUspsTracking({ now: NOW });
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(r.updated).toBe(1);
+  });
+
+  it("stops polling an extra bundle package that has no order, without using a USPS lookup", async () => {
+    labelFindMany.mockResolvedValueOnce([label(11), label(12, new Date("2026-12-27T11:59:00Z"))]);
+    orderFindMany.mockResolvedValue([]);
+    const r = await syncUspsTracking({ now: NOW });
+    expect(getTracking).not.toHaveBeenCalled();
+    expect(r.checked).toBe(0);
+    // The old one is finished; the brand-new one is left alone in case its order row is still being saved.
+    expect(labelUpdate).toHaveBeenCalledTimes(1);
+    expect(labelUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "l11" }, data: expect.objectContaining({ trackingDone: true }) }));
   });
 });
