@@ -5,6 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminCommandShell, adminPanelClassName } from "@/components/admin/AdminCommandShell";
 
 type Setting = { key: string; label: string; help: string; enabled: boolean };
+type UspsCheck = {
+  ok: boolean;
+  environment: "test" | "production" | "not_configured";
+  steps: { step: string; ok: boolean; detail: string }[];
+};
 
 const LINKS = [
   { href: "/admin/fees", label: "Fee tiers", note: "Marketplace and live-show platform fee percentages." },
@@ -18,6 +23,26 @@ export function AdminSettingsPage() {
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [usps, setUsps] = useState<UspsCheck | null>(null);
+  const [uspsBusy, setUspsBusy] = useState(false);
+  const [uspsError, setUspsError] = useState<string | null>(null);
+
+  async function checkUsps() {
+    setUspsBusy(true);
+    setUspsError(null);
+    try {
+      const res = await fetch("/api/admin/shipping/usps-check", { cache: "no-store" });
+      if (!res.ok) {
+        setUspsError("Could not run the check.");
+        return;
+      }
+      setUsps((await res.json()) as UspsCheck);
+    } catch {
+      setUspsError("Could not run the check.");
+    } finally {
+      setUspsBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/settings", { cache: "no-store" });
@@ -90,6 +115,43 @@ export function AdminSettingsPage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className={`${adminPanelClassName} mt-4 p-4 text-xs`}>
+        <h2 className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">USPS connection</h2>
+        <p className="mt-2 max-w-xl text-zinc-500">
+          Checks that your USPS keys are in Netlify and that USPS accepts them, including postage payment. Buys nothing.
+        </p>
+        <button
+          type="button"
+          disabled={uspsBusy}
+          onClick={() => void checkUsps()}
+          className="mt-3 rounded-full border border-white/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-zinc-200 disabled:opacity-50"
+        >
+          {uspsBusy ? "Checking…" : "Check USPS connection"}
+        </button>
+        {uspsError ? <p className="mt-2 text-rose-300">{uspsError}</p> : null}
+        {usps ? (
+          <div className="mt-3" aria-live="polite">
+            <p className={usps.ok ? "text-emerald-300" : "text-rose-300"}>
+              {usps.ok
+                ? `Connected (${usps.environment === "test" ? "USPS test environment" : "production"}).`
+                : "Not connected yet."}
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {usps.steps.map((st) => (
+                <li key={st.step} className="flex gap-2">
+                  <span className={st.ok ? "text-emerald-300" : "text-rose-300"} aria-hidden>
+                    {st.ok ? "✓" : "✕"}
+                  </span>
+                  <span>
+                    <span className="text-foreground">{st.step}.</span> <span className="text-zinc-400">{st.detail}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </section>
 
       <section className={`${adminPanelClassName} mt-4 p-4 text-xs`}>
