@@ -20,6 +20,8 @@ import {
   withShippoParcelLabelTracking,
 } from "@/lib/shippo-label-references";
 import { resolveShippoPurchaseLabel } from "@/lib/shippo-transaction-label";
+import { isUspsConfigured } from "@/lib/usps/config";
+import { buyUspsLabelForOrder, parcelToUspsUnits, shouldUseUspsLabels } from "@/lib/usps/order-label";
 
 /**
  * Purchase a Shippo label for a paid order: create shipment, pick a rate, buy label, persist tracking.
@@ -36,7 +38,11 @@ export async function fulfillOrderShippingAfterPayment(
   },
 ): Promise<void> {
   await assertLabelPurchasesAllowed();
-  if (!isShippoConfigured()) {
+  // "Buy shipping labels from USPS" switch (Admin → Settings). Off = Shippo, exactly as before.
+  const useUsps = await shouldUseUspsLabels();
+  if (useUsps) {
+    if (!isUspsConfigured()) throw new Error("USPS_NOT_CONFIGURED");
+  } else if (!isShippoConfigured()) {
     throw new Error("SHIPPO_NOT_CONFIGURED");
   }
 
@@ -133,14 +139,15 @@ export async function fulfillOrderShippingAfterPayment(
     addressEmail: order.sellerShipFromAddress?.email ?? from.defaultShipFromAddress?.email,
     addressPhone: order.sellerShipFromAddress?.phone ?? from.defaultShipFromAddress?.phone,
   });
-  assertSellerShippoContact(sellerContact);
+  // USPS does not require a phone or email on the label; Shippo does.
+  if (!useUsps) assertSellerShippoContact(sellerContact);
 
   const buyerContact = resolveBuyerShippoContact({
     userEmail: order.buyer.email,
     addressEmail: order.buyerAddress?.email,
     addressPhone: order.buyerAddress?.phone,
   });
-  assertBuyerShippoContact(buyerContact);
+  if (!useUsps) assertBuyerShippoContact(buyerContact);
 
   const addressFrom: ShippoAddress = withShippoContact(
     {
@@ -151,7 +158,7 @@ export async function fulfillOrderShippingAfterPayment(
       zip: from.shipFromZip,
       country: from.shipFromCountry,
     },
-    sellerContact,
+    sellerContact ?? {},
   );
   const buyerUsernameRef = normalizeUsernameForShippoLabel(order.buyer.username);
   const addressTo: ShippoAddress = withShippoContact(
@@ -164,7 +171,7 @@ export async function fulfillOrderShippingAfterPayment(
       zip: order.shipZip,
       country: order.shipCountry,
     },
-    buyerContact,
+    buyerContact ?? {},
   );
 
   const labelTracking = shippoLabelTrackingExtra({
@@ -184,87 +191,143 @@ export async function fulfillOrderShippingAfterPayment(
     : resolveMarketplaceQuoteParcel(order.listing);
 
   try {
-    const shipment = (await shippoCreateShipment({
-      address_from: addressFrom,
-      address_to: addressTo,
-      parcels: [withShippoParcelLabelTracking(parcel, labelTracking)],
-      extra: labelTracking,
-      async: false,
-    })) as { object_id?: string };
+    // Declared up front so both label providers feed the same notification code below.
+    let trackingNumber: string | null = null;
+    let labelCostCents: number | null = null;
+    let labelDebitOk: boolean | null = null;
 
-    const sid = shipment.object_id;
-    if (!sid) throw new Error("Shippo shipment missing object_id");
-
-    const ratesRes = (await shippoListRates(sid)) as { results?: { object_id?: string; amount?: string; provider?: string; servicelevel?: { name?: string } }[] };
-    const rates = ratesRes.results ?? [];
-    const cheapest = [...rates].sort((a, b) => Number(a.amount ?? 0) - Number(b.amount ?? 0))[0];
-    const preferred =
-      order.carrier && order.service
-        ? rates.find(
-            (r) =>
-              (r.provider ?? "").trim() === order.carrier &&
-              (r.servicelevel?.name ?? "").trim() === order.service,
-          )
-        : undefined;
-    const picked = preferred ?? cheapest;
-    if (!picked?.object_id) throw new Error("No Shippo rates");
-
-    const shippingLabelCostCents = Math.round(Number(picked.amount ?? 0) * 100);
-
-    const tx = (await shippoPurchaseRate(
-      picked.object_id,
-      shippoLabelFileTypeForPrintFormat(options?.labelFormat ?? "thermal_4x6"),
-    )) as {
-      object_id?: string;
-      tracking_number?: string;
-      tracking_url_provider?: string;
-      label_url?: string;
-      status?: string;
-      messages?: { text?: string }[];
-    };
-
-    const resolved = await resolveShippoPurchaseLabel(tx);
-    const txId = resolved.transactionId;
-    const labelUrl = resolved.labelUrl;
-
-    const labelNow = new Date();
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        shippoShipmentId: sid,
-        shippoTransactionId: txId,
-        carrier: picked.provider ?? null,
-        service: picked.servicelevel?.name ?? null,
-        trackingNumber: resolved.trackingNumber,
-        trackingUrl: resolved.trackingUrl,
-        labelUrl,
-        shippingStatus: resolved.shippingStatus ?? tx.status ?? "SUCCESS",
-        fulfillmentStatus: "label_created",
-        labelCreatedAt: labelNow,
-        shippingLabelCostCents,
-      },
-    });
-
-    // resolveShippoPurchaseLabel above throws on ERROR — clawback only runs after SUCCESS.
-    const { chargeSellerForLabelCost, markOrderLabelCostReversalFailed } = await import(
-      "@/services/shipping/charge-seller-label-cost"
-    );
-    const replacesShippoTransactionId = options?.replacesShippoTransactionId?.trim() || null;
-    const debit = await chargeSellerForLabelCost({
-      orderId,
-      labelCostCents: shippingLabelCostCents,
-      shippoTransactionId: txId,
-      shippoShipmentId: sid,
-      purpose: options?.purpose ?? (replacesShippoTransactionId ? "replacement" : undefined),
-      replacesShippoTransactionId,
-    });
-    if (!debit.ok) {
-      await markOrderLabelCostReversalFailed(orderId);
-      console.error("[shipping] label cost debit failed after purchase", {
+    if (useUsps) {
+      // Get Vaulted buys the label and pays the postage. Nothing is charged back to the seller.
+      const bought = await buyUspsLabelForOrder({
         orderId,
-        code: debit.code,
-        error: debit.error,
+        purpose: options?.purpose ?? (options?.replacesShippoTransactionId ? "replacement" : "initial"),
+        from: {
+          name: from.shipFromName || "Seller",
+          street: from.shipFromStreet,
+          city: from.shipFromCity,
+          state: from.shipFromState,
+          zip: from.shipFromZip,
+          phone: sellerContact?.phone ?? null,
+          email: sellerContact?.email ?? null,
+        },
+        to: {
+          name: order.shipRecipientName,
+          company: buyerUsernameRef || null,
+          street: order.shipAddress,
+          city: order.shipCity,
+          state: order.shipState,
+          zip: order.shipZip,
+          phone: buyerContact?.phone ?? null,
+          email: buyerContact?.email ?? null,
+        },
+        parcel: parcelToUspsUnits(parcel),
       });
+      const labelNow = new Date();
+      await prisma.order.update({
+        where: { id: orderId },
+        data: {
+          shippoShipmentId: null,
+          shippoTransactionId: bought.transactionId,
+          carrier: bought.carrier,
+          service: bought.service,
+          trackingNumber: bought.trackingNumber,
+          trackingUrl: bought.trackingUrl,
+          labelUrl: bought.labelUrl,
+          shippingStatus: "SUCCESS",
+          fulfillmentStatus: "label_created",
+          labelCreatedAt: labelNow,
+        },
+      });
+      trackingNumber = bought.trackingNumber;
+      labelCostCents = bought.postageCents;
+      console.info("[shipping] usps label bought", { orderId, postageCents: bought.postageCents });
+    } else {
+      const shipment = (await shippoCreateShipment({
+        address_from: addressFrom,
+        address_to: addressTo,
+        parcels: [withShippoParcelLabelTracking(parcel, labelTracking)],
+        extra: labelTracking,
+        async: false,
+      })) as { object_id?: string };
+
+      const sid = shipment.object_id;
+      if (!sid) throw new Error("Shippo shipment missing object_id");
+
+      const ratesRes = (await shippoListRates(sid)) as { results?: { object_id?: string; amount?: string; provider?: string; servicelevel?: { name?: string } }[] };
+      const rates = ratesRes.results ?? [];
+      const cheapest = [...rates].sort((a, b) => Number(a.amount ?? 0) - Number(b.amount ?? 0))[0];
+      const preferred =
+        order.carrier && order.service
+          ? rates.find(
+              (r) =>
+                (r.provider ?? "").trim() === order.carrier &&
+                (r.servicelevel?.name ?? "").trim() === order.service,
+            )
+          : undefined;
+      const picked = preferred ?? cheapest;
+      if (!picked?.object_id) throw new Error("No Shippo rates");
+
+      const shippingLabelCostCents = Math.round(Number(picked.amount ?? 0) * 100);
+
+      const tx = (await shippoPurchaseRate(
+        picked.object_id,
+        shippoLabelFileTypeForPrintFormat(options?.labelFormat ?? "thermal_4x6"),
+      )) as {
+        object_id?: string;
+        tracking_number?: string;
+        tracking_url_provider?: string;
+        label_url?: string;
+        status?: string;
+        messages?: { text?: string }[];
+      };
+
+      const resolved = await resolveShippoPurchaseLabel(tx);
+      const txId = resolved.transactionId;
+      const labelUrl = resolved.labelUrl;
+
+      const labelNow = new Date();
+      await prisma.order.update({
+        where: { id: orderId },
+        data: {
+          shippoShipmentId: sid,
+          shippoTransactionId: txId,
+          carrier: picked.provider ?? null,
+          service: picked.servicelevel?.name ?? null,
+          trackingNumber: resolved.trackingNumber,
+          trackingUrl: resolved.trackingUrl,
+          labelUrl,
+          shippingStatus: resolved.shippingStatus ?? tx.status ?? "SUCCESS",
+          fulfillmentStatus: "label_created",
+          labelCreatedAt: labelNow,
+          shippingLabelCostCents,
+        },
+      });
+
+      // resolveShippoPurchaseLabel above throws on ERROR — clawback only runs after SUCCESS.
+      const { chargeSellerForLabelCost, markOrderLabelCostReversalFailed } = await import(
+        "@/services/shipping/charge-seller-label-cost"
+      );
+      const replacesShippoTransactionId = options?.replacesShippoTransactionId?.trim() || null;
+      const debit = await chargeSellerForLabelCost({
+        orderId,
+        labelCostCents: shippingLabelCostCents,
+        shippoTransactionId: txId,
+        shippoShipmentId: sid,
+        purpose: options?.purpose ?? (replacesShippoTransactionId ? "replacement" : undefined),
+        replacesShippoTransactionId,
+      });
+      if (!debit.ok) {
+        await markOrderLabelCostReversalFailed(orderId);
+        console.error("[shipping] label cost debit failed after purchase", {
+          orderId,
+          code: debit.code,
+          error: debit.error,
+        });
+      }
+
+      trackingNumber = resolved.trackingNumber;
+      labelCostCents = shippingLabelCostCents;
+      labelDebitOk = debit.ok;
     }
 
     const chargedCents =
@@ -272,12 +335,13 @@ export async function fulfillOrderShippingAfterPayment(
     console.info("[shipping economics]", {
       orderId,
       shippingChargedCents: chargedCents,
-      shippingLabelCostCents,
-      labelCostDebitOk: debit.ok,
+      shippingLabelCostCents: labelCostCents,
+      labelCostDebitOk: labelDebitOk,
+      labelProvider: useUsps ? "usps" : "shippo",
     });
     const lt =
       order.listing.title.length > 80 ? `${order.listing.title.slice(0, 77)}...` : order.listing.title;
-    const tn = resolved.trackingNumber ? ` Tracking: ${resolved.trackingNumber}.` : "";
+    const tn = trackingNumber ? ` Tracking: ${trackingNumber}.` : "";
 
     const { processLabelCreatedPayoutEvaluation } = await import(
       "@/services/payout/process-payout-tier-events"
@@ -303,7 +367,7 @@ export async function fulfillOrderShippingAfterPayment(
       kind: "order_label_created",
       orderId,
       listingTitle: order.listing.title,
-      trackingNumber: resolved.trackingNumber,
+      trackingNumber,
     });
     await createNotification(prisma, {
       userId: order.sellerId,
@@ -321,7 +385,7 @@ export async function fulfillOrderShippingAfterPayment(
       extraPayload: { fulfillmentStatus: "label_created" },
     });
   } catch (e) {
-    console.error(`[shippo] fulfill failed order ${orderId}`, e);
+    console.error(`[${useUsps ? "usps" : "shippo"}] fulfill failed order ${orderId}`, e);
     await prisma.order.update({
       where: { id: orderId },
       data: {
@@ -338,7 +402,7 @@ export async function fulfillOrderShippingAfterPayment(
       orderId: order.id,
       kind: SELLER_COMMERCE_KIND.fulfillmentException,
       title: "Shipping exception",
-      body: `Shippo could not create a label for "${lt}". ${errMsg.slice(0, 200)}`,
+      body: `${useUsps ? "USPS" : "Shippo"} could not create a label for "${lt}". ${errMsg.slice(0, 200)}`,
     });
     throw e instanceof Error ? e : new Error(errMsg);
   }

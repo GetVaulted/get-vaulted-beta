@@ -3575,3 +3575,23 @@ model VaultScanLog {
 
   @@index([userId, createdAt])
 }
+
+/// A shipping label bought directly from USPS. USPS returns the label as a file (not a link), so the
+/// bytes live here and are served from an unguessable `token` URL. Order.labelUrl points at that URL.
+/// `postageCents` is what Get Vaulted paid USPS; it is NOT a seller cost (no claw-back).
+model UspsLabelFile {
+  id             String    @id @default(cuid())
+  token          String    @unique
+  orderId        String?
+  trackingNumber String
+  postageCents   Int
+  contentType    String
+  data           Bytes
+  receipt        Bytes?
+  idempotencyKey String?
+  canceledAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([orderId])
+  @@index([trackingNumber])
+}

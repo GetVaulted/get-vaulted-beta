@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { assertLabelPurchasesAllowed } from "@/lib/label-purchase-gate";
+import { isUspsTransactionId } from "@/lib/usps/label-url";
 import { orderHasPurchasedLabel } from "@/lib/seller-shipping-label-state";
 import { isShippoConfigured, shippoGetTransaction, type ShippoTransaction } from "@/lib/shippo";
 import {
@@ -22,6 +23,8 @@ export function sellerOrderLabelNeedsRepair(
   order: Pick<OrderLabelRepairFields, "shippoTransactionId" | "labelUrl" | "labelCreatedAt" | "fulfillmentStatus">,
 ): boolean {
   if (order.labelUrl?.trim()) return false;
+  // USPS labels are stored by us; there is nothing to re-fetch from Shippo.
+  if (isUspsTransactionId(order.shippoTransactionId)) return false;
   if (order.shippoTransactionId?.trim()) return true;
   return Boolean(order.labelCreatedAt && orderHasPurchasedLabel(order));
 }
