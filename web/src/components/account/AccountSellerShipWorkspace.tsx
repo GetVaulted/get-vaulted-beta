@@ -125,9 +125,9 @@ function SetupBanner({ liveShipping }: { liveShipping: SellerLiveShippingDashboa
           </li>
         ) : null}
         {!setup.shippoTokenPresent ? (
-          <li>Shippo is not configured on the server (contact support if labels fail).</li>
+          <li>Shipping labels are not set up on the server yet (contact support if labels fail).</li>
         ) : !setup.shippoApiOk ? (
-          <li>Shippo connection failed — check your API key in Shippo settings.</li>
+          <li>The shipping connection failed. Contact support.</li>
         ) : null}
       </ul>
     </div>

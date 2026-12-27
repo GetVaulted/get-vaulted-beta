@@ -7,6 +7,9 @@ import {
   type ShippoAddress,
   type ShippoParcel,
 } from "@/lib/shippo";
+import { isUspsConfigured } from "@/lib/usps/config";
+import { parcelToUspsUnits, shouldUseUspsLabels } from "@/lib/usps/order-label";
+import { quoteUspsGroundCents } from "@/lib/usps/quote";
 import {
   computePoolTotalsFromGroups,
   frozenPriorPurchaseProfileRow,
@@ -201,7 +204,30 @@ export async function quoteShippoCentsForPackageGroups(args: {
   addressTo: ShippoAddress;
   carrierPreference?: LiveShowCarrierPreferenceFilter | null;
 }): Promise<{ totalCents: number; rateIds: string[] } | { error: "NO_ELIGIBLE_RATES" } | null> {
-  if (!isShippoConfigured() || args.groups.length === 0) return null;
+  if (args.groups.length === 0) return null;
+
+  if (await shouldUseUspsLabels()) {
+    // Labels come from USPS, so the estimate is the USPS Ground Advantage price for each package.
+    // Anything going wrong here just means "use the size-tier table", so a live purchase never fails on it.
+    if (!isUspsConfigured()) return null;
+    try {
+      let uspsTotal = 0;
+      for (const group of args.groups) {
+        const units = parcelToUspsUnits(buildShippoParcel(group));
+        uspsTotal += await quoteUspsGroundCents({
+          fromZip: args.addressFrom.zip,
+          toZip: args.addressTo.zip,
+          ...units,
+        });
+      }
+      return uspsTotal > 0 ? { totalCents: uspsTotal, rateIds: [] } : null;
+    } catch (e) {
+      console.warn("[live-shipping-quote] USPS quote failed; using the tier table", e instanceof Error ? e.message : String(e));
+      return null;
+    }
+  }
+
+  if (!isShippoConfigured()) return null;
 
   const preference: LiveShowCarrierPreferenceFilter = args.carrierPreference ?? "best_rate";
   let totalCents = 0;

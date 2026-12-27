@@ -11,7 +11,7 @@ import {
   sellerPayoutRailNotReadyMessage,
 } from "@/lib/seller-payout-rail";
 import { hasCompleteSellerShipFrom, sellerNeedsShipFromPhoneOnly } from "@/lib/seller-shipping-readiness";
-import { isShippoConfigured } from "@/lib/shippo";
+import { labelProviderConfigured } from "@/lib/shipping-provider";
 import { getSellerApprovalIssue } from "@/lib/seller-approval";
 import { isStripeConfigured } from "@/lib/stripe";
 import { isPayPalSellerSelectionEnabled } from "@/lib/paypal";
@@ -103,7 +103,7 @@ export async function getSellerLiveReadiness(
         paypalPayoutReady: false,
         paypalSellerPayoutsEnabled: isPayPalSellerSelectionEnabled(),
         preferredSellerPayoutProcessor: "STRIPE",
-        hasShippoConfigured: isShippoConfigured(),
+        hasShippoConfigured: await labelProviderConfigured(),
         hasShipFromAddress: false,
         alternateCheckoutSellerReady: false,
         hasAtLeastOneListingWithShippingProfile: false,
@@ -143,7 +143,8 @@ export async function getSellerLiveReadiness(
       pendingVerification: requirementsSnap?.pendingVerification ?? [],
     });
 
-  const hasShippoConfigured = isShippoConfigured();
+  // Field keeps its old name for the apps; it now means "the shipping label provider is set up".
+  const hasShippoConfigured = await labelProviderConfigured();
   const hasShipFromAddress =
     hasCompleteSellerShipFrom(user) || sellerNeedsShipFromPhoneOnly(user);
   const hasShipFromPhone = hasCompleteSellerShipFrom(user);

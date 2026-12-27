@@ -3,6 +3,8 @@ import { resolveAccountUserId } from "@/lib/resolve-account-auth";
 import { prisma } from "@/lib/prisma";
 import { hasCompleteSellerShipFrom, sellerNeedsShipFromPhoneOnly } from "@/lib/seller-shipping-readiness";
 import { isShippoConfigured, probeShippoApi, shippoTokenKind } from "@/lib/shippo";
+import { isUspsConfigured, isUspsTestEnvironment } from "@/lib/usps/config";
+import { shouldUseUspsLabels } from "@/lib/usps/order-label";
 import { getSellerLiveShippingDashboard } from "@/services/account/seller-live-shipping-dashboard";
 import { processAuctionPaymentExpiries } from "@/services/payments";
 
@@ -16,6 +18,7 @@ export async function GET(req: Request) {
 
   await processAuctionPaymentExpiries();
 
+  const useUsps = await shouldUseUspsLabels();
   const [data, seller, shippoProbe] = await Promise.all([
     getSellerLiveShippingDashboard(sellerId),
     prisma.user.findUnique({
@@ -32,14 +35,16 @@ export async function GET(req: Request) {
         },
       },
     }),
-    probeShippoApi(),
+    useUsps ? Promise.resolve({ ok: true as const }) : probeShippoApi(),
   ]);
 
   return NextResponse.json({
     ...data,
     labelSetup: {
-      shippoTokenPresent: isShippoConfigured(),
-      shippoTokenKind: shippoTokenKind(),
+      provider: useUsps ? ("usps" as const) : ("shippo" as const),
+      shippoTokenPresent: useUsps ? isUspsConfigured() : isShippoConfigured(),
+      shippoTokenKind: useUsps ? (isUspsTestEnvironment() ? ("test" as const) : ("live" as const)) : shippoTokenKind(),
+      // For USPS this only says the keys are filled in; "Check USPS connection" in Admin proves they work.
       shippoApiOk: shippoProbe.ok,
       shippoApiError: shippoProbe.ok ? null : shippoProbe.error,
       shipFromComplete: seller ? hasCompleteSellerShipFrom(seller) : false,

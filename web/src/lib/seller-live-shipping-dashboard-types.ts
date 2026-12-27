@@ -87,6 +87,8 @@ export type SellerLiveShippingDashboard = {
   sessions: SellerLiveShippingSessionRow[];
   /** Runtime label prerequisites — helps distinguish env vs ship-from vs Shippo API issues. */
   labelSetup?: {
+    /** Which carrier setup the flags below describe (the field names are older than USPS). */
+    provider?: "shippo" | "usps";
     shippoTokenPresent: boolean;
     shippoTokenKind: "test" | "live" | "missing" | "unknown";
     shippoApiOk: boolean;

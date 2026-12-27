@@ -29,6 +29,7 @@ const CLIENT_ERROR_STATUS: Record<string, number> = {
   SELLER_CONTACT_INCOMPLETE: 400,
   BUYER_CONTACT_INCOMPLETE: 400,
   SHIPPO_NOT_CONFIGURED: 503,
+  USPS_NOT_CONFIGURED: 503,
   LABEL_PURCHASE_NOT_CONFIRMED: 502,
 };
 
@@ -37,8 +38,10 @@ const CODE_MESSAGES: Record<string, string> = {
   NO_PRIMARY_LABEL_YET: "Create the first label for this bundle before adding more.",
   ADDITIONAL_LABELS_UNAVAILABLE: "Extra labels are only available when a buyer won more than one Surprise Set spin.",
   ALL_LABELS_BOUGHT: "This bundle already has a label for every order.",
+  USPS_NOT_CONFIGURED: "Shipping labels are not set up yet. Please contact support.",
+  SHIPPO_NOT_CONFIGURED: "Shipping labels are not set up yet. Please contact support.",
   LABEL_PURCHASE_NOT_CONFIRMED:
-    "Shippo did not confirm the label purchase, so you were not charged. Try again, or check the Shippo dashboard.",
+    "The carrier did not confirm the label purchase, so you were not charged. Try again.",
 };
 
 export async function POST(req: Request) {

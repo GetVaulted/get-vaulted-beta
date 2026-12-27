@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getStripe, isStripeConfigured } from "@/lib/stripe";
 import { hasCompleteSellerShipFrom } from "@/lib/seller-shipping-readiness";
-import { isShippoConfigured } from "@/lib/shippo";
+import { LABELS_NOT_CONFIGURED_MESSAGE, labelProviderConfigured } from "@/lib/shipping-provider";
 import { getSellerApprovalIssue } from "@/lib/seller-approval";
 
 type Db = Pick<PrismaClient, "user">;
@@ -40,10 +40,10 @@ export async function getSellerPublishListingIssues(
   const approvalIssue = await getSellerApprovalIssue(sellerId);
   if (approvalIssue) issues.push(approvalIssue);
   const stripeRequired = isStripeConfigured();
-  const shippoConfigured = isShippoConfigured();
+  const labelsConfigured = await labelProviderConfigured();
 
-  if (!shippoConfigured) {
-    issues.push("Shippo is not configured (set SHIPPO_API_TOKEN).");
+  if (!labelsConfigured) {
+    issues.push(LABELS_NOT_CONFIGURED_MESSAGE);
   }
 
   const user = await db.user.findUnique({

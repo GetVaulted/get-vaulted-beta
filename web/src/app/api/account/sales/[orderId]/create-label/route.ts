@@ -113,8 +113,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ orderId: strin
     if (paused) return paused;
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[create-label]", e);
-    if (msg === "SHIPPO_NOT_CONFIGURED") {
-      return NextResponse.json({ error: "Shippo is not configured.", code: msg }, { status: 503 });
+    if (msg === "SHIPPO_NOT_CONFIGURED" || msg === "USPS_NOT_CONFIGURED") {
+      return NextResponse.json({ error: "Shipping labels are not set up yet. Please contact support.", code: msg }, { status: 503 });
     }
     if (msg === "SELLER_SHIP_FROM_INCOMPLETE") {
       return NextResponse.json(

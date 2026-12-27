@@ -709,7 +709,7 @@ export function AccountLiveShipmentsSection({
         {data.totals.marginNegative ? (
           <p className="mt-3 rounded-lg border border-rose-500/30 bg-rose-950/25 px-3 py-2 text-xs text-rose-100">
             Warning: estimated shipping margin is negative (label spend exceeds what was collected on these orders).
-            Review rates and Shippo costs.
+            Review rates and label costs.
           </p>
         ) : null}
         {data.labelSetup &&
@@ -718,10 +718,14 @@ export function AccountLiveShipmentsSection({
             <p className="font-semibold text-amber-50">Label setup</p>
             <ul className="mt-1.5 list-inside list-disc space-y-1 text-[11px]">
               {!data.labelSetup.shippoTokenPresent ? (
-                <li>
-                  Shippo token not visible to the server — redeploy after adding <code className="text-amber-200">SHIPPO_API_TOKEN</code>{" "}
-                  in Netlify (Production scope, no quotes around the value).
-                </li>
+                data.labelSetup.provider === "usps" ? (
+                  <li>Shipping labels are not set up on the server yet. Contact support.</li>
+                ) : (
+                  <li>
+                    Shippo token not visible to the server — redeploy after adding <code className="text-amber-200">SHIPPO_API_TOKEN</code>{" "}
+                    in Netlify (Production scope, no quotes around the value).
+                  </li>
+                )
               ) : !data.labelSetup.shippoApiOk ? (
                 <li>
                   Shippo rejected the token ({data.labelSetup.shippoTokenKind} key):{" "}
@@ -730,8 +734,9 @@ export function AccountLiveShipmentsSection({
                 </li>
               ) : (
                 <li>
-                  Shippo connected ({data.labelSetup.shippoTokenKind} key). Test labels only appear in your Shippo test
-                  dashboard — they are not valid for USPS pickup.
+                  {data.labelSetup.provider === "usps"
+                    ? `USPS connected (${data.labelSetup.shippoTokenKind === "test" ? "test environment — labels bought here are not real postage" : "live"}).`
+                    : `Shippo connected (${data.labelSetup.shippoTokenKind} key). Test labels only appear in your Shippo test dashboard — they are not valid for USPS pickup.`}
                 </li>
               )}
               {!data.labelSetup.shipFromComplete ? (
@@ -749,8 +754,9 @@ export function AccountLiveShipmentsSection({
           </div>
         ) : data.labelSetup?.shippoApiOk && data.labelSetup.shipFromComplete ? (
           <p className="mt-3 text-[11px] text-zinc-500">
-            Shippo ready ({data.labelSetup.shippoTokenKind} key). If bundled label fails, expand the session and check
-            the error under the button — common causes are invalid buyer addresses or no USPS/UPS rates.
+            {data.labelSetup.provider === "usps" ? "USPS ready" : `Shippo ready (${data.labelSetup.shippoTokenKind} key)`}. If a
+            bundled label fails, expand the session and check the error under the button — a common cause is an invalid
+            buyer address.
           </p>
         ) : null}
       </div>

@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { isUspsConfigured } from "@/lib/usps/config";
 import type { UspsAddress } from "@/lib/usps/labels";
 import { buyUspsLabelForOrder, parcelToUspsUnits, shouldUseUspsLabels } from "@/lib/usps/order-label";
+import { quoteUspsGroundCents } from "@/lib/usps/quote";
 import { assertLabelPurchasesAllowed } from "@/lib/label-purchase-gate";
 import {
   BUYER_SHIPPO_CONTACT_MISSING,
@@ -983,7 +984,12 @@ export async function previewBundledShippoRatesForSession(
   shippingChargedCents: number;
   orderCount: number;
 }> {
-  if (!isShippoConfigured()) throw new Error("SHIPPO_NOT_CONFIGURED");
+  const useUsps = await shouldUseUspsLabels();
+  if (useUsps) {
+    if (!isUspsConfigured()) throw new Error("USPS_NOT_CONFIGURED");
+  } else if (!isShippoConfigured()) {
+    throw new Error("SHIPPO_NOT_CONFIGURED");
+  }
 
   const session = await prisma.liveShippingSession.findFirst({
     where: { id: sessionId, sellerId },
@@ -1036,6 +1042,42 @@ export async function previewBundledShippoRatesForSession(
   const from = session.seller;
   if (!from.shipFromStreet || !from.shipFromCity || !from.shipFromState || !from.shipFromZip || !from.shipFromCountry) {
     throw new Error("SELLER_SHIP_FROM_INCOMPLETE");
+  }
+
+  const shippingChargedCentsForPreview = session.orders.reduce((sum, o) => {
+    if (o.paymentStatus !== PAYMENT_PAID) return sum;
+    if (o.shippingChargedCents != null && Number.isFinite(o.shippingChargedCents)) {
+      return sum + Math.max(0, Math.floor(o.shippingChargedCents));
+    }
+    return sum;
+  }, 0);
+
+  if (useUsps) {
+    // The seller sees the postage USPS will charge Get Vaulted for this box.
+    const cents = await quoteUspsGroundCents({
+      fromZip: from.shipFromZip,
+      toZip: first.shipZip,
+      weightOz: parcel.weightOz,
+      lengthIn: parcel.lengthIn,
+      widthIn: parcel.widthIn,
+      heightIn: parcel.heightIn,
+    });
+    return {
+      rates: [
+        {
+          objectId: "usps-ground-advantage",
+          amountCents: cents,
+          amount: (cents / 100).toFixed(2),
+          currency: "USD",
+          carrier: "USPS",
+          service: "Ground Advantage",
+          estimatedDays: 5,
+        },
+      ],
+      cheapestCents: cents,
+      shippingChargedCents: shippingChargedCentsForPreview,
+      orderCount: eligible.length,
+    };
   }
 
   const sellerContact = resolveSellerShippoContact({
