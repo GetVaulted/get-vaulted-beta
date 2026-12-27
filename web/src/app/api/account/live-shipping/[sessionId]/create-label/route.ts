@@ -79,8 +79,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ sessionId: str
         { status: 400 },
       );
     }
-    if (code === "SHIPPO_NOT_CONFIGURED") {
-      return NextResponse.json({ error: "Shippo is not configured.", code }, { status: 503 });
+    if (code === "SHIPPO_NOT_CONFIGURED" || code === "USPS_NOT_CONFIGURED") {
+      return NextResponse.json({ error: "Shipping labels are not set up yet. Please contact support.", code }, { status: 503 });
     }
     if (code === "SELLER_SHIP_FROM_INCOMPLETE") {
       return NextResponse.json(

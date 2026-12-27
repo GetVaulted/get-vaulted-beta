@@ -47,8 +47,8 @@ type SaleRow = {
   listing: { id: string; title: string; status?: string; images: { url: string }[] };
 };
 function formatBundledLabelError(error: string | undefined, code: string | undefined): string {
-  if (code === "SHIPPO_NOT_CONFIGURED") {
-    return "Shippo is not configured on this server. Add SHIPPO_API_TOKEN (your shippo_test_ key) in Netlify env vars and redeploy.";
+  if (code === "SHIPPO_NOT_CONFIGURED" || code === "USPS_NOT_CONFIGURED") {
+    return "Shipping labels are not set up yet. Please contact support.";
   }
   if (code === "SELLER_SHIP_FROM_INCOMPLETE") {
     return "Complete your ship-from address under Account → Seller before creating labels.";

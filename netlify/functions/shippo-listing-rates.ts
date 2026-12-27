@@ -63,6 +63,34 @@ export const handler: Handler = async (event) => {
     };
   }
 
+  // When labels are bought from USPS, the Next.js app answers with USPS prices. When it says "shippo" (the
+  // default) or cannot be reached, carry on with Shippo exactly as before.
+  const site =
+    process.env.URL?.trim().replace(/\/+$/, '') ||
+    process.env.SITE_URL?.trim().replace(/\/+$/, '') ||
+    process.env.DEPLOY_PRIME_URL?.trim().replace(/\/+$/, '') ||
+    '';
+  if (site) {
+    try {
+      const upstream = await fetch(`${site}/api/shipping/listing-rates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: event.body ?? '{}',
+        signal: AbortSignal.timeout(9000),
+      });
+      const data = (await upstream.json()) as { provider?: string; rates?: unknown[]; mock?: boolean; error?: string };
+      if (data.provider === 'usps') {
+        return {
+          statusCode: upstream.status,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rates: data.rates ?? [], mock: data.mock ?? false, ...(data.error ? { error: data.error } : {}) }),
+        };
+      }
+    } catch (e) {
+      console.warn('[shippo-listing-rates] provider check failed; using Shippo', e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const tokenResult = requireShippoToken();
   if (typeof tokenResult === 'object') {
     return {

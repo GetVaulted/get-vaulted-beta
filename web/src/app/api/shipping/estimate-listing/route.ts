@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { authOptions, getServerSessionSafe } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isShippoConfigured, shippoCreateShipment } from "@/lib/shippo";
+import { isUspsConfigured } from "@/lib/usps/config";
+import { shouldUseUspsLabels } from "@/lib/usps/order-label";
+import { quoteUspsGroundCents, USPS_QUOTE_CARRIER, USPS_QUOTE_SERVICE } from "@/lib/usps/quote";
 import {
   MARKETPLACE_CARRIER_LABELS,
   normalizeMarketplaceCarrierKey,
@@ -33,12 +36,13 @@ const REPRESENTATIVE_DESTINATIONS = [
 export async function POST(req: Request) {
   const session = await getServerSessionSafe();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isShippoConfigured()) {
+  const useUsps = await shouldUseUspsLabels();
+  if (useUsps ? !isUspsConfigured() : !isShippoConfigured()) {
     return NextResponse.json(
       {
         groups: [],
         destinations: [],
-        disclaimer: "Shippo is not configured, so estimates are unavailable.",
+        disclaimer: "Shipping estimates are unavailable right now.",
       },
       { status: 200 },
     );
@@ -81,6 +85,28 @@ export async function POST(req: Request) {
     currency: string;
   }> = [];
   for (const destination of REPRESENTATIVE_DESTINATIONS) {
+    if (useUsps) {
+      try {
+        const cents = await quoteUspsGroundCents({
+          fromZip: from.postalCode,
+          toZip: destination.zip,
+          weightOz: pw,
+          lengthIn: pl,
+          widthIn: pwi,
+          heightIn: ph,
+        });
+        allRows.push({
+          destinationKey: destination.key,
+          carrier: USPS_QUOTE_CARRIER,
+          service: USPS_QUOTE_SERVICE,
+          amountCents: cents,
+          currency: "USD",
+        });
+      } catch (e) {
+        console.warn("[estimate-listing] USPS quote failed", destination.key, e instanceof Error ? e.message : String(e));
+      }
+      continue;
+    }
     const shipment = await shippoCreateShipment({
       address_from: {
         name: from.fullName || from.name,

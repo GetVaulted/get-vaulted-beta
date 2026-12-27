@@ -9,10 +9,14 @@ import {
 import { prisma } from "@/lib/prisma";
 import {
   formatShipFromLabel,
+  normalizeQuoteCountry,
   toShippoQuoteAddress,
   type StructuredShipAddress,
 } from "@/lib/shippo-quote-address";
 import { isShippoConfigured, shippoCreateShipment, shippoListRates } from "@/lib/shippo";
+import { isUspsConfigured } from "@/lib/usps/config";
+import { parcelToUspsUnits, shouldUseUspsLabels } from "@/lib/usps/order-label";
+import { quoteUspsGroundCents, uspsGroundCheckoutQuote } from "@/lib/usps/quote";
 
 export type CheckoutShipTo = {
   shipRecipientName: string;
@@ -232,6 +236,19 @@ async function fetchRawShippoQuotes(
     throw new Error("SELLER_SHIP_FROM_INCOMPLETE");
   }
   const shipFromLabel = formatShipFromLabel(shipFrom);
+
+  if (await shouldUseUspsLabels()) {
+    // Labels come from USPS, so buyers see the USPS Ground Advantage price (the only service we ship with).
+    if (!isUspsConfigured()) return { rates: mockCheckoutRateQuotes(), mock: true, shipFromLabel };
+    if (normalizeQuoteCountry(shipTo.shipCountry || "US") !== "US") return { rates: [], mock: false, shipFromLabel };
+    const units = parcelToUspsUnits(parcel);
+    const cents = await quoteUspsGroundCents({
+      fromZip: shipFrom.postalCode,
+      toZip: shipTo.shipZip,
+      ...units,
+    });
+    return { rates: [uspsGroundCheckoutQuote(cents)], mock: false, shipFromLabel };
+  }
 
   if (!isShippoConfigured()) {
     return { rates: mockCheckoutRateQuotes(), mock: true, shipFromLabel };
