@@ -158,10 +158,15 @@ function mapVariantPurchase(
   vp: VariantPurchaseRow,
   orderChargeUsdById: ReadonlyMap<string, number>,
 ): BuyerLiveOrderRow {
-  const spotLabel = vp.revealedLabel?.trim() || vp.variant.label.trim() || null;
+  // Surprise Set trade-in shows: the seller took this unit out and put it back in the set.
+  const returned = vp.paymentStatus === "paid" && !vp.revealedLabel && vp.revealReturnedAt != null;
+  const spotLabel = returned ? "Returned to the set" : vp.revealedLabel?.trim() || vp.variant.label.trim() || null;
   const { paymentTone, statusLabel: baseStatus } = toneFromVariantPaymentStatus(vp.paymentStatus);
-  const statusLabel =
-    vp.paymentStatus === "paid" && vp.revealedLabel ? "Team revealed" : baseStatus;
+  const statusLabel = returned
+    ? "Returned to the set"
+    : vp.paymentStatus === "paid" && vp.revealedLabel
+      ? "Team revealed"
+      : baseStatus;
   const itemTitle = vp.variant.label.trim() || "Live spot";
   return {
     id: `variant_purchase:${vp.id}`,

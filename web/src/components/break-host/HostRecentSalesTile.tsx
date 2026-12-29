@@ -1,4 +1,5 @@
 import { HostPayFeeButton } from "@/components/break-host/HostPayFeeButton";
+import { HostSurpriseSpinActions } from "@/components/break-host/HostSurpriseSpinActions";
 import { saleFeeDue } from "@/lib/host-off-platform-fee";
 import type { HostRecentSaleRowDTO } from "@/lib/live-room-recent-sales";
 
@@ -15,7 +16,7 @@ type HostRecentSalesTileProps = {
   className?: string;
   /** When set, off-platform sales with a platform fee due show a "Pay fee" button. */
   liveRoomId?: string;
-  /** Called after a fee turns out to be already paid, so the console can refresh. */
+  /** Called after a fee is paid or a Surprise Set spin changes, so the console can refresh. */
   onFeePaid?: () => void;
 };
 
@@ -56,6 +57,9 @@ export function HostRecentSalesTile({
                 <p className="mt-0.5 font-mono tabular-nums text-zinc-300">{fmtUsd(r.amountUsd)}</p>
               </div>
               <span className="flex shrink-0 flex-col items-end gap-1">
+              {liveRoomId && r.surpriseSpin ? (
+                <HostSurpriseSpinActions liveRoomId={liveRoomId} spin={r.surpriseSpin} onChanged={onFeePaid} />
+              ) : null}
               {(() => {
                 const due = liveRoomId ? saleFeeDue(r) : null;
                 return due && liveRoomId ? (

@@ -130,7 +130,11 @@ export function buildRandomRevealSpinPayload(args: {
   winnerIndex: number;
   buyerUsername: string;
   surpriseSetItemNames: string[] | null;
+  /** 0 / undefined for the first reveal; 1, 2, ... when the seller spins the same purchase again. */
+  respinNumber?: number;
 }): VaultRevealSpinPayload {
+  // A re-spin needs its own id, or clients that already played `random-<purchase>` would skip it.
+  const spinId = `random-${args.purchaseId}${args.respinNumber && args.respinNumber > 0 ? `-r${args.respinNumber}` : ""}`;
   const winner = args.remaining[args.winnerIndex]!;
   const surpriseCard = args.surpriseSetItemNames
     ? buildSurpriseCardFields(args.surpriseSetItemNames, winner.label) ?? undefined
@@ -145,7 +149,7 @@ export function buildRandomRevealSpinPayload(args: {
       reelLabels.findIndex((n) => n.toLowerCase() === surpriseCard.cardWinner.toLowerCase()),
     );
     return {
-      spinId: `random-${args.purchaseId}`,
+      spinId,
       kind: "random_reveal",
       title: args.itemTitle.trim() || "Random reveal",
       labels: reelLabels,
@@ -159,7 +163,7 @@ export function buildRandomRevealSpinPayload(args: {
     };
   }
   return {
-    spinId: `random-${args.purchaseId}`,
+    spinId,
     kind: "random_reveal",
     title: args.itemTitle.trim() || "Random reveal",
     labels: args.remaining.map((r) => r.label),
@@ -198,6 +202,7 @@ export async function buildRandomRevealSpinForPurchase(purchaseId: string): Prom
       liveRoomId: true,
       liveRoomItemId: true,
       revealedLabel: true,
+      revealRespinCount: true,
       buyer: { select: { username: true } },
     },
   });
@@ -234,6 +239,7 @@ export async function buildRandomRevealSpinForPurchase(purchaseId: string): Prom
     winnerIndex,
     buyerUsername: purchase.buyer?.username ?? "",
     surpriseSetItemNames: surpriseSetItemNames(item.surpriseSetItems),
+    respinNumber: purchase.revealRespinCount,
   });
   return { spin, buyerId: purchase.buyerId, liveRoomId: purchase.liveRoomId };
 }
@@ -257,12 +263,18 @@ function shuffled<T>(items: readonly T[]): T[] {
   return out;
 }
 
-async function assignedLabelsForItem(db: Db, liveRoomItemId: string): Promise<Set<string>> {
+async function assignedLabelsForItem(
+  db: Db,
+  liveRoomItemId: string,
+  /** A purchase being re-spun: its own current label counts as open, so the redraw is fair to every unit. */
+  excludePurchaseId?: string,
+): Promise<Set<string>> {
   const assigned = await db.liveItemVariantPurchase.findMany({
     where: {
       liveRoomItemId,
       paymentStatus: "paid",
       revealedLabel: { not: null },
+      ...(excludePurchaseId ? { id: { not: excludePurchaseId } } : {}),
     },
     select: { revealedLabel: true },
   });
@@ -333,6 +345,8 @@ export async function executeRandomVariantRevealOnPurchase(args: {
   boardPack?: LiveBoardPackId;
   includeNcaa?: boolean;
   customLabels?: string[] | null;
+  /** Set when the seller spins an already-paid purchase again (Surprise Set tools). */
+  respinNumber?: number;
 }): Promise<{ label: string; abbr: string } | null> {
   const pool = await resolveRandomPool({
     liveRoomItemId: args.liveRoomItemId,
@@ -345,7 +359,7 @@ export async function executeRandomVariantRevealOnPurchase(args: {
   if (pool.length === 0) return null;
 
   for (let attempt = 0; attempt < MAX_DRAW_ATTEMPTS; attempt++) {
-    const taken = await assignedLabelsForItem(prisma, args.liveRoomItemId);
+    const taken = await assignedLabelsForItem(prisma, args.liveRoomItemId, args.purchaseId);
     const remaining = shuffled(pool.filter((p) => !taken.has(p.label.trim().toLowerCase())));
     if (remaining.length === 0) return null;
 
@@ -382,6 +396,7 @@ export async function executeRandomVariantRevealOnPurchase(args: {
       winnerIndex,
       buyerUsername: args.buyerUsername,
       surpriseSetItemNames: await loadSurpriseSetItemNames(prisma, args.liveRoomItemId).catch(() => null),
+      respinNumber: args.respinNumber,
     });
     // Awaited: the label is already saved, so a failed broadcast must never fail the purchase — but a
     // fire-and-forget one was being dropped when the serverless function froze after responding.

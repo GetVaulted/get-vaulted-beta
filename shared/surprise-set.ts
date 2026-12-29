@@ -245,3 +245,61 @@ export function surpriseSetWeightOzForLabel(rawItems: unknown, label: string): n
   }
   return null;
 }
+
+/** How many units of each item have already been drawn, keyed by lower-case item name. */
+export function drawnUnitsByItemName(claimedLabels: ReadonlyArray<string>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const label of claimedLabels) {
+    const key = surpriseSetItemNameFromLabel(label).toLowerCase();
+    out.set(key, (out.get(key) ?? 0) + 1);
+  }
+  return out;
+}
+
+export type SurpriseSetPoolRebuild =
+  | { ok: true; labels: string[]; unclaimedUnits: number }
+  | { ok: false; message: string };
+
+/**
+ * Rebuild a live set's pool after the seller edits the items that are still in it.
+ *
+ * Units already drawn keep their label exactly as stored (buyers' orders point at them), so edits can
+ * never change or lose a result. Each item may go up or down in quantity, but never below what was
+ * already drawn, and an item that has been drawn can't be removed. Unclaimed units get fresh
+ * "(k of n)" labels that never collide with a claimed one.
+ */
+export function rebuildSurpriseSetPool(
+  items: ReadonlyArray<SurpriseSetItem>,
+  claimedLabels: ReadonlyArray<string>,
+): SurpriseSetPoolRebuild {
+  const drawn = drawnUnitsByItemName(claimedLabels);
+  const known = new Set(items.map((i) => i.name.trim().toLowerCase()));
+  for (const [name, count] of drawn) {
+    if (!known.has(name)) {
+      return { ok: false, message: `“${name}” has already been drawn ${count} time${count === 1 ? '' : 's'}, so it can’t be removed. Lower its quantity to ${count} instead.` };
+    }
+  }
+  const claimedKeys = new Set(claimedLabels.map((l) => l.trim().toLowerCase()));
+  const labels: string[] = [...claimedLabels];
+  let unclaimedUnits = 0;
+  for (const item of items) {
+    const already = drawn.get(item.name.trim().toLowerCase()) ?? 0;
+    if (item.quantity < already) {
+      return { ok: false, message: `“${item.name}” has already been drawn ${already} time${already === 1 ? '' : 's'}. Its quantity can’t go below ${already}.` };
+    }
+    let need = item.quantity - already;
+    unclaimedUnits += need;
+    for (const label of expandSurpriseSetLabels([item])) {
+      if (need <= 0) break;
+      const key = label.trim().toLowerCase();
+      if (claimedKeys.has(key)) continue;
+      labels.push(label);
+      need -= 1;
+    }
+    if (need > 0) return { ok: false, message: `Could not make unique labels for “${item.name}”.` };
+  }
+  if (new Set(labels.map((l) => l.trim().toLowerCase())).size !== labels.length) {
+    return { ok: false, message: 'Each item in a Surprise Set needs a unique name.' };
+  }
+  return { ok: true, labels, unclaimedUnits };
+}

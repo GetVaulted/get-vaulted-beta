@@ -574,3 +574,69 @@ export async function deleteLiveRoomQueueItem(
   }
   if (!res.ok) throw new Error(apiErrorMessage(res, j));
 }
+
+async function surpriseToolRequest<T>(path: string, accessToken: string, init: RequestInit, parse: (j: Record<string, unknown>) => T): Promise<T> {
+  const res = await controlFetch(path, accessToken, init);
+  let j: Record<string, unknown> = {};
+  try {
+    j = (await res.json()) as Record<string, unknown>;
+  } catch {
+    /* ignore */
+  }
+  if (!res.ok) throw new Error(apiErrorMessage(res, j));
+  return parse(j);
+}
+
+/** Surprise Set: take the unit a buyer drew back out (it returns to the pool; the spin stays paid, no refund). */
+export function takeOutSurpriseUnit(args: { accessToken: string; roomId: string; purchaseId: string }): Promise<void> {
+  return surpriseToolRequest(
+    `/api/live-rooms/${encodeURIComponent(args.roomId)}/reveals/${encodeURIComponent(args.purchaseId)}/take-out`,
+    args.accessToken,
+    { method: 'POST', body: JSON.stringify({}) },
+    () => undefined,
+  );
+}
+
+/** Surprise Set: draw again for the same paid spin (same price). */
+export function respinSurpriseUnit(args: { accessToken: string; roomId: string; purchaseId: string }): Promise<{ label: string | null }> {
+  return surpriseToolRequest(
+    `/api/live-rooms/${encodeURIComponent(args.roomId)}/reveals/${encodeURIComponent(args.purchaseId)}/respin`,
+    args.accessToken,
+    { method: 'POST', body: JSON.stringify({}) },
+    (j) => ({ label: typeof j.label === 'string' ? j.label : null }),
+  );
+}
+
+export type SurpriseSetForHost = {
+  title: string;
+  unitPriceUsd: number;
+  items: Array<{ name: string; quantity: number; msrpUsd: number; weightOz?: number; drawn: number }>;
+  totalUnits: number;
+  drawnUnits: number;
+  payingNow: number;
+};
+
+/** The whole set with retail prices and weights (seller only). */
+export function fetchSurpriseSetForHost(args: { accessToken: string; roomId: string; itemId: string }): Promise<SurpriseSetForHost> {
+  return surpriseToolRequest(
+    `/api/live-rooms/${encodeURIComponent(args.roomId)}/items/${encodeURIComponent(args.itemId)}/surprise-set`,
+    args.accessToken,
+    { method: 'GET' },
+    (j) => j.set as SurpriseSetForHost,
+  );
+}
+
+/** Replace the items still in a live Surprise Set. Units already drawn can't change. */
+export function saveSurpriseSetItems(args: {
+  accessToken: string;
+  roomId: string;
+  itemId: string;
+  items: Array<{ name: string; quantity: number; msrpUsd: number; weightOz?: number }>;
+}): Promise<void> {
+  return surpriseToolRequest(
+    `/api/live-rooms/${encodeURIComponent(args.roomId)}/items/${encodeURIComponent(args.itemId)}/surprise-set`,
+    args.accessToken,
+    { method: 'PATCH', body: JSON.stringify({ items: args.items }) },
+    () => undefined,
+  );
+}

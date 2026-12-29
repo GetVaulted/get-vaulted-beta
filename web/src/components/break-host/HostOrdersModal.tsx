@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { HostPayFeeButton } from "@/components/break-host/HostPayFeeButton";
+import { HostSurpriseSpinActions } from "@/components/break-host/HostSurpriseSpinActions";
 import { saleFeeDue } from "@/lib/host-off-platform-fee";
 import {
   buildHostOrdersView,
@@ -179,6 +180,11 @@ function HostOrdersPanel({ onClose, roomId }: Props) {
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-mono text-[13px] font-bold tabular-nums text-zinc-100">{fmtUsd(r.amountUsd)}</p>
+                    {r.surpriseSpin ? (
+                      <div className="mt-0.5 flex justify-end">
+                        <HostSurpriseSpinActions liveRoomId={roomId} spin={r.surpriseSpin} onChanged={() => void load()} />
+                      </div>
+                    ) : null}
                     {(() => {
                       const due = saleFeeDue(r);
                       return due ? (

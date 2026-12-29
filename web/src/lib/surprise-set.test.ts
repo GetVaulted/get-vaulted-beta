@@ -8,6 +8,7 @@ import {
   surpriseSetWeightOzForLabel,
   validateSurpriseSetItems,
   validateSurpriseSetMaxLabelWeightOz,
+  rebuildSurpriseSetPool,
 } from "../../../shared/surprise-set";
 
 const goodItems = [
@@ -177,5 +178,58 @@ describe("Surprise Set shipping weights", () => {
     expect(validateSurpriseSetMaxLabelWeightOz(2).ok).toBe(false);
     expect(validateSurpriseSetMaxLabelWeightOz(5000).ok).toBe(false);
     expect(validateSurpriseSetMaxLabelWeightOz("abc").ok).toBe(false);
+  });
+});
+
+describe("rebuildSurpriseSetPool", () => {
+  const set = (a: number, b: number) => [
+    { name: "Chase", quantity: a, msrpUsd: 100 },
+    { name: "Pack", quantity: b, msrpUsd: 8 },
+  ];
+
+  it("keeps drawn labels exactly and only reshapes the units still in the set", () => {
+    const claimed = ["Chase (2 of 3)", "Pack (1 of 4)"];
+    const r = rebuildSurpriseSetPool(set(3, 6), claimed);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.labels).toEqual(expect.arrayContaining(claimed));
+    expect(r.labels).toHaveLength(9);
+    expect(r.unclaimedUnits).toBe(7);
+    expect(new Set(r.labels.map((l) => l.toLowerCase())).size).toBe(9);
+  });
+
+  it("gives the same pool back when nothing changed (no claimed label is reused)", () => {
+    const r = rebuildSurpriseSetPool(set(3, 4), ["Chase (2 of 3)"]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.labels.filter((l) => l.startsWith("Chase"))).toEqual(["Chase (2 of 3)", "Chase (1 of 3)", "Chase (3 of 3)"]);
+    }
+  });
+
+  it("lets the seller take remaining units out, down to what was already drawn", () => {
+    const r = rebuildSurpriseSetPool(set(1, 4), ["Pack (1 of 4)", "Pack (2 of 4)"]);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.unclaimedUnits).toBe(1 + 2);
+    const exhausted = rebuildSurpriseSetPool(set(1, 2), ["Pack (1 of 4)", "Pack (2 of 4)"]);
+    expect(exhausted.ok).toBe(true);
+    if (exhausted.ok) expect(exhausted.unclaimedUnits).toBe(1);
+  });
+
+  it("refuses to go below what was drawn, or to remove a drawn item", () => {
+    const below = rebuildSurpriseSetPool(set(3, 1), ["Pack (1 of 4)", "Pack (2 of 4)"]);
+    expect(below.ok).toBe(false);
+    if (!below.ok) expect(below.message).toMatch(/can’t go below 2/);
+    const removed = rebuildSurpriseSetPool([{ name: "Chase", quantity: 2, msrpUsd: 100 }], ["Pack (1 of 4)"]);
+    expect(removed.ok).toBe(false);
+    if (!removed.ok) expect(removed.message).toMatch(/can’t be removed/);
+  });
+
+  it("adds a brand-new item", () => {
+    const r = rebuildSurpriseSetPool([...set(2, 3), { name: "Helmet", quantity: 1, msrpUsd: 200 }], []);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.labels).toContain("Helmet");
+      expect(r.unclaimedUnits).toBe(6);
+    }
   });
 });

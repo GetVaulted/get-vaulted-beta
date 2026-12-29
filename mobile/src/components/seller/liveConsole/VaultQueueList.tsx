@@ -101,7 +101,7 @@ function VaultQueueRow({
           <>
             {canEditPricing && onEditPricing ? (
               <Pressable style={styles.editBtn} disabled={busy} onPress={() => onEditPricing(item)}>
-                <Text style={styles.editBtnTxt}>{isVariantSalesFormat(item.salesFormat) ? 'Spots' : 'Edit'}</Text>
+                <Text style={styles.editBtnTxt}>{(item.surpriseSetItems?.length ?? 0) > 0 ? 'Items' : isVariantSalesFormat(item.salesFormat) ? 'Spots' : 'Edit'}</Text>
               </Pressable>
             ) : null}
             <Pressable

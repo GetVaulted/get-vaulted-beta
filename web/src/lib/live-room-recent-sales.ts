@@ -31,6 +31,16 @@ export type HostRecentSaleRowDTO = {
   /** Off-platform sale: unpaid platform fee owed by the host. */
   platformFeeDueUsd?: number | null;
   purchaseId?: string | null;
+  /** Surprise Set spins only: what the seller can do with this spin (take the unit out, spin again). */
+  surpriseSpin?: {
+    purchaseId: string;
+    liveRoomItemId: string;
+    /** The unit this spin drew, or null once it was taken out. */
+    unitLabel: string | null;
+    returned: boolean;
+    canTakeOut: boolean;
+    canRespin: boolean;
+  } | null;
 };
 
 function toneFromVariantPaymentStatus(ps: string): { paymentTone: HostRecentSaleRowDTO["paymentTone"]; statusLabel: string } {
@@ -156,6 +166,8 @@ type VariantPurchaseWithBuyer = {
   paidAt: Date | null;
   createdAt: Date;
   revealedLabel: string | null;
+  revealReturnedAt?: Date | null;
+  liveRoomItemId?: string;
   fulfillmentOrderId: string | null;
   settlementChannel: string | null;
   offPlatformMethod: string | null;
@@ -171,6 +183,7 @@ type VariantPurchaseWithBuyer = {
 function mapVariantPurchase(
   vp: VariantPurchaseWithBuyer,
   orderChargeUsdById: ReadonlyMap<string, number>,
+  surpriseItemIds: ReadonlySet<string> = new Set(),
 ): HostRecentSaleRowDTO | null {
   if (vp.paymentStatus === "cancelled") return null;
   const { paymentTone, statusLabel } = toneFromVariantPaymentStatus(vp.paymentStatus);
@@ -181,7 +194,11 @@ function mapVariantPurchase(
       ? (vp.platformFeeCents ?? 0) / 100
       : null;
   let label = statusLabel;
-  if (vp.paymentStatus === "paid" && vp.revealedLabel) {
+  const returned = vp.paymentStatus === "paid" && !vp.revealedLabel && vp.revealReturnedAt != null;
+  const isSurpriseSpin = vp.paymentStatus === "paid" && vp.liveRoomItemId != null && surpriseItemIds.has(vp.liveRoomItemId);
+  if (returned) {
+    label = "Taken out";
+  } else if (vp.paymentStatus === "paid" && vp.revealedLabel) {
     label = "Revealed";
   } else if (vp.paymentStatus === "pending_payment") {
     label = "Processing";
@@ -203,6 +220,16 @@ function mapVariantPurchase(
     spotLabel,
     platformFeeDueUsd: feeDueUsd,
     purchaseId: offPlatform ? vp.id : null,
+    surpriseSpin: isSurpriseSpin
+      ? {
+          purchaseId: vp.id,
+          liveRoomItemId: vp.liveRoomItemId!,
+          unitLabel: vp.revealedLabel?.trim() || null,
+          returned,
+          canTakeOut: Boolean(vp.revealedLabel),
+          canRespin: Boolean(vp.revealedLabel) || returned,
+        }
+      : null,
   };
 }
 
@@ -354,8 +381,22 @@ export async function fetchHostRecentSales(
     if (!includeHostRecentSaleRow(mapped)) continue;
     rows.push(mapped);
   }
+  // Which of these lots are Surprise Sets (purchases have no relation to their lot, so ask once).
+  const spinLotIds = [...new Set(variantPurchases.map((vp) => vp.liveRoomItemId))];
+  const surpriseItemIds = new Set<string>(
+    spinLotIds.length
+      ? (
+          await prisma.liveRoomItem.findMany({
+            where: { id: { in: spinLotIds } },
+            select: { id: true, surpriseSetItems: true },
+          })
+        )
+          .filter((l) => Array.isArray(l.surpriseSetItems) && l.surpriseSetItems.length > 0)
+          .map((l) => l.id)
+      : [],
+  );
   for (const vp of variantPurchases) {
-    const mapped = mapVariantPurchase(vp, orderChargeUsdById);
+    const mapped = mapVariantPurchase(vp, orderChargeUsdById, surpriseItemIds);
     if (!mapped || !includeHostRecentSaleRow(mapped)) continue;
     rows.push(mapped);
   }

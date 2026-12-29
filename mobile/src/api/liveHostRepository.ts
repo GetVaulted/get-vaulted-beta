@@ -394,7 +394,35 @@ export type HostRecentSaleRow = {
   spotLabel?: string | null;
   platformFeeDueUsd?: number | null;
   purchaseId?: string | null;
+  /** Surprise Set spins only: what the seller can do with this spin. */
+  surpriseSpin?: HostSurpriseSpin | null;
 };
+
+export type HostSurpriseSpin = {
+  purchaseId: string;
+  liveRoomItemId: string;
+  /** The unit this spin drew, or null once it was taken out. */
+  unitLabel: string | null;
+  returned: boolean;
+  canTakeOut: boolean;
+  canRespin: boolean;
+};
+
+function parseSurpriseSpin(raw: unknown): HostSurpriseSpin | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const purchaseId = typeof o.purchaseId === 'string' ? o.purchaseId.trim() : '';
+  const liveRoomItemId = typeof o.liveRoomItemId === 'string' ? o.liveRoomItemId.trim() : '';
+  if (!purchaseId || !liveRoomItemId) return null;
+  return {
+    purchaseId,
+    liveRoomItemId,
+    unitLabel: typeof o.unitLabel === 'string' && o.unitLabel.trim() ? o.unitLabel.trim() : null,
+    returned: o.returned === true,
+    canTakeOut: o.canTakeOut === true,
+    canRespin: o.canRespin === true,
+  };
+}
 
 export type HostPaymentFailureRow = {
   id: string;
@@ -439,6 +467,7 @@ function parseRecentSaleRow(raw: unknown): HostRecentSaleRow | null {
     spotLabel,
     platformFeeDueUsd,
     purchaseId,
+    surpriseSpin: parseSurpriseSpin(o.surpriseSpin),
   };
 }
 
