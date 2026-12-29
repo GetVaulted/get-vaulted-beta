@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { HostStreamPayload, HostConsolePayload, LiveRoomHostDetail } from '../../../api/liveHostRepository';
+import type { LiveRoomItemRow } from '../../../api/liveRoomControlRepository';
 import { fetchProfileById } from '../../../api/profilesRepository';
 import { useAuth } from '../../../auth/AuthContext';
 import { KeyboardDismissStageShield } from '../../ui/KeyboardDismissStageShield';
@@ -23,6 +24,7 @@ import { SellerLiveGestureLayer } from './SellerLiveGestureLayer';
 import { AddInventoryModal } from '../liveConsole/AddInventoryModal';
 import { EditBreakSpotsModal } from '../liveConsole/EditBreakSpotsModal';
 import { EditQueueItemPricingModal } from '../liveConsole/EditQueueItemPricingModal';
+import { EditSurpriseSetModal } from '../liveConsole/EditSurpriseSetModal';
 import { AddSupplementalModal } from '../liveConsole/AddSupplementalModal';
 import { SellerLiveTermsGate } from './SellerLiveTermsGate';
 import { AddDivisionalSupplyModal } from '../liveConsole/AddDivisionalSupplyModal';
@@ -172,6 +174,15 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
   const seenVaultRevealSpinIdsRef = useRef<Set<string>>(new Set());
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [salesOpen, setSalesOpen] = useState(false);
+  const [surpriseEditItem, setSurpriseEditItem] = useState<{ id: string; title: string } | null>(null);
+  // Surprise Sets edit their item list; every other lot keeps its pricing / spots editor.
+  const openLotEditor = (item: LiveRoomItemRow) => {
+    if ((item.surpriseSetItems?.length ?? 0) > 0) {
+      setSurpriseEditItem({ id: item.id, title: item.displayTitle ?? item.title ?? 'Surprise Set' });
+      return;
+    }
+    console.openPricingEditor(item);
+  };
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [showNotesOpen, setShowNotesOpen] = useState(false);
@@ -1025,7 +1036,7 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
         onExtend={console.onExtend}
         onEditSpots={
           displayItem && isVariantSalesFormat(displayItem.salesFormat)
-            ? () => console.openPricingEditor(displayItem)
+            ? () => openLotEditor(displayItem)
             : undefined
         }
         onEditLot={
@@ -1234,7 +1245,7 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
         }}
         onRemove={console.onRemove}
         onReorder={console.onReorder}
-        onEditPricing={(item) => console.openPricingEditor(item)}
+        onEditPricing={(item) => openLotEditor(item)}
         onAddItem={() => {
           setQueueOpen(false);
           console.setInventoryOpen(true);
@@ -1304,6 +1315,17 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
         onImportFromPriorRoom={console.onImportFromPriorRoom}
         onMovedSoldSpots={console.onMovedSoldSpots}
         busy={console.busy}
+      />
+      <EditSurpriseSetModal
+        item={surpriseEditItem}
+        accessToken={accessToken}
+        roomId={roomId}
+        onClose={() => setSurpriseEditItem(null)}
+        onSaved={() => {
+          setShareToast('Surprise Set updated.');
+          setTimeout(() => setShareToast(null), 2200);
+          void console.syncSales();
+        }}
       />
       <EditQueueItemPricingModal
         item={console.pricingEditIsBreak ? null : console.pricingEditItem}

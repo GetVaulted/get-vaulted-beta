@@ -44,6 +44,7 @@ import { HostShowNotesModal } from "@/components/break-host/HostShowNotesModal";
 import { HostOrdersModal } from "@/components/break-host/HostOrdersModal";
 import { HostMoveSoldSpotsModal } from "@/components/break-host/HostMoveSoldSpotsModal";
 import { HostEditBreakSpotsModal, variantItemForSpotEditor } from "@/components/break-host/HostEditBreakSpotsModal";
+import { HostEditSurpriseSetModal } from "@/components/break-host/HostEditSurpriseSetModal";
 import {
   HostEditLotPricingModal,
   lotPricingEditableItem,
@@ -365,6 +366,7 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
   const [supplementalModalOpen, setSupplementalModalOpen] = useState(false);
   const [variantSpotEditOpen, setVariantSpotEditOpen] = useState(false);
   const [lotPricingEditItemId, setLotPricingEditItemId] = useState<string | null>(null);
+  const [surpriseEditItemId, setSurpriseEditItemId] = useState<string | null>(null);
   const [lastSupplemental, setLastSupplemental] = useState<{ itemId: string; name: string; priceUsd: number } | null>(null);
   const [pinVariantBusy, setPinVariantBusy] = useState(false);
   const [markSoldVariantBusy, setMarkSoldVariantBusy] = useState(false);
@@ -2484,6 +2486,11 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
 
   const handleOpenVariantSpotEditor = () => {
     if (!variantSpotEditItem) return;
+    // A Surprise Set has no per-team spots to edit: its editor is the list of items still in the set.
+    if ((variantSpotEditItem.surpriseSetItems?.length ?? 0) > 0) {
+      setSurpriseEditItemId(variantSpotEditItem.id);
+      return;
+    }
     setVariantSpotEditOpen(true);
   };
 
@@ -2491,6 +2498,10 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
   const handleOpenQueueItemEditor = (itemId: string) => {
     const row = data?.queueItems.find((q) => q.item.id === itemId);
     if (!row) return;
+    if ((row.item.surpriseSetItems?.length ?? 0) > 0) {
+      setSurpriseEditItemId(itemId);
+      return;
+    }
     if (isVariantSalesFormat(row.item.salesFormat)) {
       setSelectedQueueItemId(itemId);
       setVariantSpotEditOpen(true);
@@ -3557,6 +3568,18 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
         onRetire={handleRetireVariant}
         onRestore={handleRestoreVariant}
       />
+
+      {surpriseEditItemId ? (
+        <HostEditSurpriseSetModal
+          liveRoomId={roomId}
+          itemId={surpriseEditItemId}
+          onClose={() => setSurpriseEditItemId(null)}
+          onSaved={() => {
+            setToast("Surprise Set updated.");
+            void load();
+          }}
+        />
+      ) : null}
 
       <HostEditLotPricingModal
         open={lotPricingEditItemId != null}

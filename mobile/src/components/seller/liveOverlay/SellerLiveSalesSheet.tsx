@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -16,7 +17,11 @@ import type {
   HostRecentSaleRow,
   HostSellerShowSummary,
 } from '../../../api/liveHostRepository';
-import { createOffPlatformPlatformFeeCheckout } from '../../../api/liveRoomControlRepository';
+import {
+  createOffPlatformPlatformFeeCheckout,
+  respinSurpriseUnit,
+  takeOutSurpriseUnit,
+} from '../../../api/liveRoomControlRepository';
 import { cancelHostPaymentFailure } from '../../../api/livePaymentFailureRepository';
 import { hostCancelWaitSeconds } from '../../../lib/livePaymentFailureCopy';
 import { openStripeCheckoutSession } from '../../../lib/openStripeCheckoutSession';
@@ -78,6 +83,7 @@ export function SellerLiveSalesSheet({
   const [refreshing, setRefreshing] = useState(false);
   const [cancelBusyId, setCancelBusyId] = useState<string | null>(null);
   const [feeBusyId, setFeeBusyId] = useState<string | null>(null);
+  const [spinBusyId, setSpinBusyId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // While a retry is waiting on the buyer's bank, tick once a second so "Cancel in Ns" counts down.
@@ -124,6 +130,46 @@ export function SellerLiveSalesSheet({
       }
     },
     [accessToken, feeBusyId, onRefresh, onToast, roomId],
+  );
+
+  const runSurpriseAction = useCallback(
+    async (row: HostRecentSaleRow, kind: 'take_out' | 'respin') => {
+      const purchaseId = row.surpriseSpin?.purchaseId;
+      if (!purchaseId || spinBusyId) return;
+      setSpinBusyId(row.id);
+      try {
+        if (kind === 'take_out') {
+          await takeOutSurpriseUnit({ accessToken, roomId, purchaseId });
+          onToast?.('Taken out and returned to the set.');
+        } else {
+          await respinSurpriseUnit({ accessToken, roomId, purchaseId });
+          onToast?.('Spun again. The reveal is playing.');
+        }
+        await onRefresh();
+      } catch (e) {
+        onToast?.(e instanceof Error ? e.message : 'Could not change that spin.');
+      } finally {
+        setSpinBusyId(null);
+      }
+    },
+    [accessToken, onRefresh, onToast, roomId, spinBusyId],
+  );
+
+  const confirmSurpriseAction = useCallback(
+    (row: HostRecentSaleRow, kind: 'take_out' | 'respin') => {
+      const buyer = `@${row.buyerUsername}`;
+      Alert.alert(
+        kind === 'take_out' ? 'Take this item out?' : 'Spin again?',
+        kind === 'take_out'
+          ? `${row.spotLabel ?? 'This item'} goes back in the set and off ${buyer}'s order. They keep the spin, nothing is refunded, and they are told.`
+          : `${buyer} gets a new random item at the same price. ${row.spotLabel ? `${row.spotLabel} goes back in the set. ` : ''}They are told.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: kind === 'take_out' ? 'Take out' : 'Spin again', onPress: () => void runSurpriseAction(row, kind) },
+        ],
+      );
+    },
+    [runSurpriseAction],
   );
 
   const onPullRefresh = useCallback(async () => {
@@ -292,6 +338,31 @@ export function SellerLiveSalesSheet({
                           </Text>
                         ) : null}
                         <Text style={styles.saleAmount}>{fmtUsd(r.amountUsd)}</Text>
+                        {r.surpriseSpin && (r.surpriseSpin.canTakeOut || r.surpriseSpin.canRespin) ? (
+                          <View style={styles.spinActions}>
+                            {r.surpriseSpin.canTakeOut ? (
+                              <Pressable
+                                style={[styles.spinBtn, spinBusyId === r.id && styles.disabled]}
+                                disabled={spinBusyId === r.id}
+                                onPress={() => confirmSurpriseAction(r, 'take_out')}
+                                accessibilityRole="button"
+                              >
+                                <Text style={styles.spinBtnTxt}>Take out</Text>
+                              </Pressable>
+                            ) : null}
+                            {r.surpriseSpin.canRespin ? (
+                              <Pressable
+                                style={[styles.spinBtn, spinBusyId === r.id && styles.disabled]}
+                                disabled={spinBusyId === r.id}
+                                onPress={() => confirmSurpriseAction(r, 'respin')}
+                                accessibilityRole="button"
+                              >
+                                <Text style={styles.spinBtnTxt}>Spin again</Text>
+                              </Pressable>
+                            ) : null}
+                            {spinBusyId === r.id ? <ActivityIndicator size="small" color={vaultColors.gold} /> : null}
+                          </View>
+                        ) : null}
                         {feeDue ? (
                           <Pressable
                             style={[styles.feePayBtn, feeBusyId === r.id && styles.feePayBtnBusy]}
@@ -324,6 +395,17 @@ export function SellerLiveSalesSheet({
 }
 
 const styles = StyleSheet.create({
+  spinActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
+  spinBtn: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    minHeight: 32,
+    justifyContent: 'center',
+  },
+  spinBtnTxt: { color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '800' },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',

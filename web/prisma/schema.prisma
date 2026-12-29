@@ -1676,6 +1676,12 @@ model LiveItemVariantPurchase {
   /// Wheel-assigned team/division label (random assignment mode).
   revealedLabel           String?
   revealedAbbr            String?
+  /// Surprise Sets: the seller took this unit out for the buyer and put it back in the pool (trade-in
+  /// shows: spin several, keep one). The spin stays paid; `revealedLabel` is cleared so the unit can be drawn again.
+  revealReturnedAt        DateTime?
+  revealReturnedLabel     String?
+  /// How many times the seller has spun this purchase again (distinct reveal id for each replay).
+  revealRespinCount       Int                           @default(0)
   /// Set once a Sweet 16 draft pick (manual or auto-assigned) resolves this purchase's team.
   sweet16DraftPick        LiveSweet16DraftPick?
   /// Shared id when multiple spots are paid in one checkout (one Order / one PaymentIntent).
@@ -3601,4 +3607,22 @@ model UspsLabelFile {
   @@index([orderId])
   @@index([trackingNumber])
   @@index([trackingDone, trackingCheckedAt])
+}
+
+/// Audit trail for Surprise Set host tools (take a unit out, spin again, edit the remaining items).
+model SurpriseSetAdjustment {
+  id             String   @id @default(cuid())
+  liveRoomId     String
+  liveRoomItemId String
+  purchaseId     String?
+  /// take_out | respin | edit_items
+  kind           String
+  previousLabel  String?
+  newLabel       String?
+  actorUserId    String
+  detail         Json?
+  createdAt      DateTime @default(now())
+
+  @@index([liveRoomId, createdAt])
+  @@index([purchaseId])
 }
