@@ -5,6 +5,7 @@ import {
 } from '../../lib/livePaymentFailureCopy';
 import {
   CardForm,
+  type CardFormView,
   PlatformPay,
   StripeProvider,
   usePlatformPay,
@@ -14,6 +15,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -45,6 +47,7 @@ import {
   shouldUseAndroidPaymentSheetForCard,
 } from '../../lib/androidPaymentSheetPresentation';
 import { walletPaymentSetupStyles as ps } from './walletPaymentSetupStyles';
+import { useKeyboardInset } from './walletSheetKeyboard';
 import {
   catalogEntryIcon,
   liveAcceptedWalletMethods,
@@ -297,41 +300,67 @@ function ManualCardEntry({
 }) {
   const [cardComplete, setCardComplete] = useState(false);
   const canSave = cardComplete && !busy && !saveSuccess;
+  const cardFormRef = useRef<CardFormView.Methods | null>(null);
+  const keyboardOpen = useKeyboardInset() > 0;
+
+  // The card form's ZIP / number fields use a number pad, which has no Return or Done key on iPhone.
+  // Give people a way to put it away, and put it away for them as soon as the last field is filled in.
+  const hideKeyboard = useCallback(() => {
+    cardFormRef.current?.blur();
+    Keyboard.dismiss();
+  }, []);
+  const wasCompleteRef = useRef(false);
+  const onFormComplete = useCallback(
+    (details: { complete: boolean }) => {
+      if (details.complete && !wasCompleteRef.current) setTimeout(hideKeyboard, 120);
+      wasCompleteRef.current = details.complete;
+      setCardComplete(details.complete);
+    },
+    [hideKeyboard],
+  );
 
   return (
     <PaymentSetupScreenShell
       onBack={onBack}
       title="Add card"
       footer={
-        <Pressable
-          style={[
-            ps.primaryBtn,
-            saveSuccess && ps.primaryBtnSuccess,
-            !canSave && !saveSuccess && ps.primaryBtnDisabled,
-          ]}
-          onPress={onSave}
-          disabled={!canSave}
-        >
-          {busy ? (
-            <>
-              <ActivityIndicator color="#111111" size="small" />
-              <LiveRoomText style={ps.primaryBtnText}>Saving…</LiveRoomText>
-            </>
-          ) : saveSuccess ? (
-            <>
-              <Ionicons name="checkmark-circle" size={20} color="#6ee7b7" />
-              <LiveRoomText style={[ps.primaryBtnText, ps.primaryBtnTextSuccess]}>
-                Card added successfully
+        <>
+          {keyboardOpen ? (
+            <Pressable style={ps.hideKeyboardBtn} onPress={hideKeyboard} accessibilityRole="button" accessibilityLabel="Hide keyboard">
+              <Ionicons name="chevron-down" size={18} color={colors.gold} />
+              <LiveRoomText style={ps.hideKeyboardText}>Hide keyboard</LiveRoomText>
+            </Pressable>
+          ) : null}
+          <Pressable
+            style={[
+              ps.primaryBtn,
+              saveSuccess && ps.primaryBtnSuccess,
+              !canSave && !saveSuccess && ps.primaryBtnDisabled,
+            ]}
+            onPress={onSave}
+            disabled={!canSave}
+          >
+            {busy ? (
+              <>
+                <ActivityIndicator color="#111111" size="small" />
+                <LiveRoomText style={ps.primaryBtnText}>Saving…</LiveRoomText>
+              </>
+            ) : saveSuccess ? (
+              <>
+                <Ionicons name="checkmark-circle" size={20} color="#6ee7b7" />
+                <LiveRoomText style={[ps.primaryBtnText, ps.primaryBtnTextSuccess]}>
+                  Card added successfully
+                </LiveRoomText>
+              </>
+            ) : (
+              <LiveRoomText
+                style={[ps.primaryBtnText, !canSave && ps.primaryBtnTextDisabled]}
+              >
+                Save card
               </LiveRoomText>
-            </>
-          ) : (
-            <LiveRoomText
-              style={[ps.primaryBtnText, !canSave && ps.primaryBtnTextDisabled]}
-            >
-              Save card
-            </LiveRoomText>
-          )}
-        </Pressable>
+            )}
+          </Pressable>
+        </>
       }
     >
       {saveSuccess ? (
@@ -347,12 +376,13 @@ function ManualCardEntry({
           <View style={ps.stripeCardInner}>
             {stripeNativeReady ? (
               <CardForm
+                ref={cardFormRef}
                 autofocus={false}
                 placeholders={WALLET_CARD_FIELD_PLACEHOLDERS}
                 cardStyle={WALLET_CARD_FORM_STYLE}
                 defaultValues={{ countryCode: 'US' }}
                 style={ps.cardForm}
-                onFormComplete={(details) => setCardComplete(details.complete)}
+                onFormComplete={onFormComplete}
               />
             ) : (
               <View style={ps.cardFormLoading}>

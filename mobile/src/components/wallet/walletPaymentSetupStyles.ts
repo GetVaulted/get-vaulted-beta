@@ -234,6 +234,20 @@ export const walletPaymentSetupStyles = StyleSheet.create({
     borderTopColor: 'rgba(255,255,255,0.08)',
     backgroundColor: VAULT_BG,
   },
+  hideKeyboardBtn: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: 40,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  hideKeyboardText: {
+    color: colors.gold,
+    fontSize: 14,
+    fontWeight: '600',
+  },
   primaryBtn: {
     minHeight: 54,
     borderRadius: radii.md,
