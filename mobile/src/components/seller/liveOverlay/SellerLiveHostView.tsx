@@ -80,6 +80,7 @@ import { SellerLiveSalesSheet } from './SellerLiveSalesSheet';
 import { LiveShowNotesSheet } from '../../live/LiveShowNotesSheet';
 import { hasLiveShowNotes, normalizeLiveShowNotes } from '../../../lib/liveShowNotes';
 import { SellerBreakSpotBoardSheet } from './SellerBreakSpotBoardSheet';
+import { SellerLiveShippingSheet } from '../shipping/SellerLiveShippingSheet';
 import { HostModeratorAssignSheet } from '../../moderator/HostModeratorAssignSheet';
 import {
   HostModeratorAssignButton,
@@ -186,6 +187,7 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [showNotesOpen, setShowNotesOpen] = useState(false);
+  const [shippingOpen, setShippingOpen] = useState(false);
   const [showNotes, setShowNotes] = useState(() => normalizeLiveShowNotes(host.room?.showNotes));
   const [chatDraft, setChatDraft] = useState('');
   const [staffChatOnly, setStaffChatOnly] = useState(false);
@@ -974,6 +976,7 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
         bottom={sellerComposerBottom + sellerComposerBlockHeight + spacing.sm}
         onShare={() => void handleShare()}
         onNotes={() => setShowNotesOpen(true)}
+        onShipping={() => setShippingOpen(true)}
         hasNotes={hasLiveShowNotes(showNotes)}
       />
 
@@ -1211,6 +1214,17 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
         accessToken={accessToken}
         canNotifyFollowers={host.room?.discoveryVisibility !== 'private'}
         onToast={(msg) => showGiveawayToast(msg)}
+      />
+
+      <SellerLiveShippingSheet
+        visible={shippingOpen}
+        onClose={() => setShippingOpen(false)}
+        roomId={roomId}
+        accessToken={accessToken}
+        onToast={(msg) => {
+          setShareToast(msg);
+          setTimeout(() => setShareToast(null), 2600);
+        }}
       />
 
       <LiveShowNotesSheet

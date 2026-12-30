@@ -20,6 +20,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fetchSellerShippingProfiles, type LiveHostShippingProfileOption } from '../../../api/liveHostShippingRepository';
+import { LiveShippingModePicker } from '../shipping/LiveShippingModePicker';
+import { createShippingFieldsForMode, type LiveShippingMode } from '../../../lib/liveShippingMode';
 import { resolveSellerShippingProfileIdForCategory } from '../../../lib/liveShowCategoryShippingProfile';
 import {
   createLiveRoom,
@@ -161,6 +163,7 @@ export function ScheduleVaultEventModal({
   const [continueFromPreviousShow, setContinueFromPreviousShow] = useState(false);
   const [shippingProfiles, setShippingProfiles] = useState<LiveHostShippingProfileOption[]>([]);
   const [defaultSellerShippingProfileId, setDefaultSellerShippingProfileId] = useState('');
+  const [shippingMode, setShippingMode] = useState<LiveShippingMode>('capped');
   const [profilesLoading, setProfilesLoading] = useState(false);
   const [profilesLoadError, setProfilesLoadError] = useState<string | null>(null);
   const submittingRef = useRef(false);
@@ -453,9 +456,7 @@ export function ScheduleVaultEventModal({
           teamSelectionBoardEnabled: isBreak ? teamBoardEnabled : undefined,
           tipModeratorId,
           tipsToModerator,
-          shippingCapEnabled: true,
-          shippingCapCents: 999,
-          shippingMode: 'capped',
+          ...createShippingFieldsForMode(shippingMode),
           carrierPreference: 'best_rate',
           bundleEligiblePurchases: true,
           defaultShippingProfileId: defaultSellerShippingProfileId || undefined,
@@ -555,6 +556,7 @@ export function ScheduleVaultEventModal({
     tipModeratorId,
     tipsToModerator,
     defaultSellerShippingProfileId,
+    shippingMode,
     shippingProfiles.length,
     profilesLoadError,
     discoveryVisibility,
@@ -846,6 +848,10 @@ export function ScheduleVaultEventModal({
           <Text style={styles.helperTxt}>
             Auto-selected from your break category — Cards uses card mailer rates; Helmets uses full-size helmet rates; Jersey uses apparel rates. You can change it before creating the show.
           </Text>
+
+          <Text style={styles.label}>Buyer shipping</Text>
+          <LiveShippingModePicker value={shippingMode} onChange={setShippingMode} disabled={busy} />
+          <Text style={styles.helperTxt}>You can change this later from the Shipping button while you are live.</Text>
 
           <Text style={styles.label}>Show visibility</Text>
           <View style={styles.segment}>

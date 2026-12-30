@@ -83,3 +83,36 @@ export const LIVE_SHIPPING_SETTINGS_FUTURE_ONLY_WARNING =
 
 export const LIVE_SHIPPING_SETTINGS_TERMS_CHANGE_WARNING =
   "Buyers will see the new shipping terms before their next purchase. Existing purchases are unchanged.";
+
+type ShippingSettingsComparable = {
+  shippingMode: LiveShowShippingMode;
+  shippingCapCents: number | null;
+  defaultShippingProfileId: string | null;
+  defaultSellerShippingProfileId: string | null;
+  carrierPreference: string;
+  bundleEligiblePurchases: boolean;
+  sellerPaysOverCap: boolean;
+};
+
+/**
+ * True when the host has changed the shipping form but not saved it yet.
+ * Picking "Free shipping" only changes the form until Save is pressed, so the console warns about this.
+ */
+export function liveShowShippingSettingsDirty(
+  saved: ShippingSettingsComparable,
+  draft: Omit<ShippingSettingsComparable, "defaultShippingProfileId" | "defaultSellerShippingProfileId"> & {
+    defaultShippingProfileId: string | null | "";
+    defaultSellerShippingProfileId: string | null | "";
+  },
+): boolean {
+  if (saved.shippingMode !== draft.shippingMode) return true;
+  if (saved.shippingMode === "capped" && (saved.shippingCapCents ?? null) !== (draft.shippingCapCents ?? null)) {
+    return true;
+  }
+  if ((saved.defaultShippingProfileId ?? "") !== (draft.defaultShippingProfileId ?? "")) return true;
+  if ((saved.defaultSellerShippingProfileId ?? "") !== (draft.defaultSellerShippingProfileId ?? "")) return true;
+  if (saved.carrierPreference !== draft.carrierPreference) return true;
+  if (saved.bundleEligiblePurchases !== draft.bundleEligiblePurchases) return true;
+  if (saved.sellerPaysOverCap !== draft.sellerPaysOverCap) return true;
+  return false;
+}

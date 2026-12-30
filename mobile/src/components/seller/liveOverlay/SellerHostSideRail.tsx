@@ -6,11 +6,12 @@ type Props = {
   bottom: number;
   onShare: () => void;
   onNotes: () => void;
+  onShipping?: () => void;
   hasNotes?: boolean;
 };
 
 /** Right-edge controls for the seller host console. */
-export function SellerHostSideRail({ bottom, onShare, onNotes, hasNotes }: Props) {
+export function SellerHostSideRail({ bottom, onShare, onNotes, onShipping, hasNotes }: Props) {
   return (
     <View style={[styles.rail, { bottom }]} pointerEvents="box-none">
       <Pressable
@@ -25,6 +26,17 @@ export function SellerHostSideRail({ bottom, onShare, onNotes, hasNotes }: Props
         </View>
         <Text style={styles.railLabel}>Notes</Text>
       </Pressable>
+      {onShipping ? (
+        <Pressable
+          style={styles.railBtn}
+          onPress={onShipping}
+          accessibilityLabel="Shipping options: free, capped or calculated"
+          hitSlop={6}
+        >
+          <Ionicons name="cube-outline" size={22} color="rgba(255,255,255,0.92)" />
+          <Text style={styles.railLabel}>Shipping</Text>
+        </Pressable>
+      ) : null}
       <Pressable
         style={styles.railBtn}
         onPress={onShare}

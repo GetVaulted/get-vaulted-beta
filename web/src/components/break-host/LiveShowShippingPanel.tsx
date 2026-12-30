@@ -11,6 +11,7 @@ import {
 import {
   LIVE_SHIPPING_SETTINGS_FUTURE_ONLY_WARNING,
   LIVE_SHIPPING_SETTINGS_TERMS_CHANGE_WARNING,
+  liveShowShippingSettingsDirty,
 } from "@/lib/live-show-shipping-terms";
 import type { LiveShowCarrierPreference, LiveShowShippingMode } from "@/lib/live-show-shipping-terms";
 
@@ -75,7 +76,6 @@ export function LiveShowShippingPanel({ liveRoomId, compact = false }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [confirmFutureOnly, setConfirmFutureOnly] = useState(false);
   const [confirmTermsChange, setConfirmTermsChange] = useState(false);
 
   const load = useCallback(async () => {
@@ -93,7 +93,6 @@ export function LiveShowShippingPanel({ liveRoomId, compact = false }: Props) {
       const data = (await res.json()) as Dashboard;
       setDashboard(data);
       setSettings(settingsFromDashboard(data));
-      setConfirmFutureOnly(false);
       setConfirmTermsChange(false);
     } finally {
       setLoading(false);
@@ -118,12 +117,13 @@ export function LiveShowShippingPanel({ liveRoomId, compact = false }: Props) {
     );
   }, [dashboard, settings]);
 
+  const dirty = useMemo(
+    () => (dashboard && settings ? liveShowShippingSettingsDirty(dashboard.room, settings) : false),
+    [dashboard, settings],
+  );
+
   const saveSettings = async () => {
     if (!settings) return;
-    if (!confirmFutureOnly) {
-      setError(LIVE_SHIPPING_SETTINGS_FUTURE_ONLY_WARNING);
-      return;
-    }
     if (needsTermsConfirm && !confirmTermsChange) {
       setError(LIVE_SHIPPING_SETTINGS_TERMS_CHANGE_WARNING);
       return;
@@ -159,7 +159,6 @@ export function LiveShowShippingPanel({ liveRoomId, compact = false }: Props) {
         setSettings(settingsFromDashboard(j.dashboard));
       }
       setSaved(true);
-      setConfirmFutureOnly(false);
       setConfirmTermsChange(false);
     } finally {
       setBusy(false);
@@ -226,22 +225,16 @@ export function LiveShowShippingPanel({ liveRoomId, compact = false }: Props) {
         sellerProfiles={dashboard.sellerProfiles}
         platformProfiles={dashboard.profiles}
         value={settings}
-        onChange={setSettings}
+        onChange={(next) => {
+          setSaved(false);
+          setSettings(next);
+        }}
         compact={compact}
         disabled={busy}
       />
 
       <div className="space-y-2 rounded-lg border border-amber-500/20 bg-amber-950/10 px-2.5 py-2 text-[11px] text-amber-100/90">
-        <label className="flex items-start gap-2">
-          <input
-            type="checkbox"
-            checked={confirmFutureOnly}
-            onChange={(e) => setConfirmFutureOnly(e.target.checked)}
-            disabled={busy}
-            className="mt-0.5"
-          />
-          <span>{LIVE_SHIPPING_SETTINGS_FUTURE_ONLY_WARNING}</span>
-        </label>
+        <p>{LIVE_SHIPPING_SETTINGS_FUTURE_ONLY_WARNING}</p>
         {needsTermsConfirm ? (
           <label className="flex items-start gap-2">
             <input
@@ -256,13 +249,23 @@ export function LiveShowShippingPanel({ liveRoomId, compact = false }: Props) {
         ) : null}
       </div>
 
+      {dirty ? (
+        <p className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-2 text-[11px] font-semibold text-amber-100">
+          Not saved yet. Press Save show shipping to turn this on for buyers.
+        </p>
+      ) : null}
+
       <button
         type="button"
         disabled={busy}
         onClick={() => void saveSettings()}
-        className="w-full rounded-lg border border-gold/35 bg-gold/10 py-2 text-[11px] font-black uppercase tracking-wide text-gold-bright disabled:opacity-40"
+        className={`w-full rounded-lg border py-2 text-[11px] font-black uppercase tracking-wide disabled:opacity-40 ${
+          dirty
+            ? "border-gold bg-gold text-black"
+            : "border-gold/35 bg-gold/10 text-gold-bright"
+        }`}
       >
-        {busy ? "Saving…" : saved ? "Saved" : "Save show shipping"}
+        {busy ? "Saving…" : dirty ? "Save show shipping" : saved ? "Saved" : "Save show shipping"}
       </button>
 
       {unsold.length > 0 ? (
