@@ -1,5 +1,6 @@
 import { fetchWebApiMobileWithSellerAuth } from '../lib/resolveSellerAccessToken';
 import { resolveLiveHostDefaultShippingProfileId } from '../lib/liveShowCategoryShippingProfile';
+import { LIVE_SHIPPING_DEFAULT_CAP_CENTS, type LiveShippingMode } from '../lib/liveShippingMode';
 
 export type LiveHostShippingProfileOption = {
   id: string;
@@ -18,6 +19,9 @@ export type LiveHostShippingDashboard = {
     category?: string | null;
     defaultShippingProfileId: string | null;
     defaultSellerShippingProfileId: string | null;
+    shippingMode?: LiveShippingMode;
+    shippingCapCents?: number | null;
+    status?: string;
   };
   profiles: LiveHostShippingProfileOption[];
   sellerProfiles: LiveHostShippingProfileOption[];
@@ -69,4 +73,35 @@ export function liveHostDefaultProfileId(dashboard: LiveHostShippingDashboard): 
     roomDefaultShippingProfileId: dashboard.room.defaultShippingProfileId,
     category: dashboard.room.category ?? null,
   });
+}
+
+/**
+ * Change how buyers pay shipping for a show. Applies to future purchases only; the server keeps a
+ * terms version so buyers see the new terms before their next purchase.
+ */
+export async function saveLiveHostShippingMode(
+  accessToken: string,
+  liveRoomId: string,
+  mode: LiveShippingMode,
+): Promise<void> {
+  const res = await fetchWebApiMobileWithSellerAuth(
+    `/api/live-rooms/${encodeURIComponent(liveRoomId)}/host-shipping`,
+    accessToken,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        shippingMode: mode,
+        shippingCapEnabled: mode === 'capped',
+        shippingCapCents: mode === 'capped' ? LIVE_SHIPPING_DEFAULT_CAP_CENTS : null,
+        freeShippingEnabled: mode === 'free',
+        confirmFutureOnly: true,
+        confirmTermsChange: true,
+      }),
+    },
+  );
+  if (res.status === 401) throw new Error('Session expired. Sign in again to change shipping.');
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  if (!res.ok) {
+    throw new Error(typeof body?.error === 'string' && body.error ? body.error : 'Could not save shipping. Try again.');
+  }
 }
