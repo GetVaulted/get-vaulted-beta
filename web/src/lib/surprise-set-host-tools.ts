@@ -3,6 +3,7 @@ import { createNotification } from "@/lib/notifications";
 import { orderHasUsableShippingLabel } from "@/lib/seller-shipping-label-state";
 import {
   emitBreakSpotsChanged,
+  emitLiveRoomMessageById,
   emitLiveRoomQueueItemsChanged,
 } from "@/lib/realtime-emit-server";
 import {
@@ -199,6 +200,29 @@ async function notifyBuyerOfChange(p: { buyerId: string; liveRoomId: string }, t
   });
 }
 
+/**
+ * Every spin, respin, keep and trade is posted in the live chat so the whole room (and the seller, who
+ * can't watch the reveal while hosting) can see what each spin got. Lines that name a result start with
+ * "@buyer got …" on purpose: that is the shape the apps and website hold back until the reveal animation
+ * has finished, so the chat never spoils it. Never blocks or fails the action.
+ */
+async function postSpinChat(liveRoomId: string, body: string) {
+  try {
+    const room = await prisma.liveRoom.findUnique({ where: { id: liveRoomId }, select: { sellerId: true } });
+    if (!room?.sellerId) return;
+    const msg = await prisma.liveRoomMessage.create({
+      data: { liveRoomId, senderId: room.sellerId, body, messageType: "system" },
+      select: { id: true },
+    });
+    await emitLiveRoomMessageById(msg.id);
+  } catch (e) {
+    console.warn("[surprise-set tools] chat post failed", e);
+  }
+}
+
+const chatName = (label: string) => surpriseSetItemNameFromLabel(label);
+const chatUser = (p: { buyer: { username: string } | null }) => `@${(p.buyer?.username ?? "buyer").replace(/^@+/, "")}`;
+
 async function audit(data: {
   liveRoomId: string;
   liveRoomItemId: string;
@@ -270,6 +294,7 @@ export async function takeOutSurpriseReveal(args: { liveRoomId: string; purchase
     "The seller took an item out of your order",
     `“${surpriseSetItemNameFromLabel(previous)}” was returned to the Surprise Set. Your spin was paid for and is not refunded. It will not ship to you.`,
   );
+  await postSpinChat(p.liveRoomId, `${chatName(previous)} went back in the set for ${chatUser(p)}`);
   console.info("[surprise-set tools] take out", { purchaseId: p.id, previous });
   return { purchaseId: p.id, previousLabel: previous };
 }
@@ -344,6 +369,10 @@ export async function respinSurpriseReveal(args: { liveRoomId: string; purchaseI
     previous
       ? `Your “${surpriseSetItemNameFromLabel(previous)}” was returned to the Surprise Set and you got a new result: “${surpriseSetItemNameFromLabel(drawn.label)}”.`
       : `Your spin has a new result: “${surpriseSetItemNameFromLabel(drawn.label)}”.`,
+  );
+  await postSpinChat(
+    p.liveRoomId,
+    `${chatUser(p)} got ${chatName(drawn.label)} on a re-spin${previous ? ` (gave back ${chatName(previous)})` : ""}`,
   );
   console.info("[surprise-set tools] respin", { purchaseId: p.id, previous, next: drawn.label });
   return { purchaseId: p.id, previousLabel: previous, label: drawn.label };
@@ -427,6 +456,10 @@ export async function passSurpriseSpin(args: { liveRoomId: string; purchaseId: s
     "The seller is spinning again for you",
     `“${surpriseSetItemNameFromLabel(current)}” was set aside and your new spin landed on “${surpriseSetItemNameFromLabel(drawn.label)}”. The seller will pick which result you keep.`,
   );
+  await postSpinChat(
+    p.liveRoomId,
+    `${chatUser(p)} got ${chatName(drawn.label)} on the next spin (passed on ${[...held, current].map(chatName).join(", ")})`,
+  );
   console.info("[surprise-set tools] pass", { purchaseId: p.id, passed: current, next: drawn.label });
   return { purchaseId: p.id, passedLabel: current, label: drawn.label, heldLabels: [...held, current] };
 }
@@ -493,6 +526,10 @@ export async function stashSurpriseSpin(args: {
     switching
       ? `You are keeping “${surpriseSetItemNameFromLabel(chosen)}”. The other result${returned.length === 1 ? "" : "s"} went back in the Surprise Set.`
       : `You are keeping “${surpriseSetItemNameFromLabel(chosen)}”.`,
+  );
+  await postSpinChat(
+    p.liveRoomId,
+    `${chatUser(p)} got to keep ${chatName(chosen)}${returned.length > 0 ? ` (picked from ${[...held, current].map(chatName).join(", ")})` : ""}`,
   );
   console.info("[surprise-set tools] stash", { purchaseId: p.id, chosen, returned });
   return { purchaseId: p.id, label: chosen, returnedLabels: returned };
@@ -623,6 +660,10 @@ export async function tradeSurpriseSpin(args: {
     p,
     "You traded 2 items for a new spin",
     `“${surpriseSetItemNameFromLabel(current)}” and “${surpriseSetItemNameFromLabel(otherLabel)}” went back in the Surprise Set. Your new result is “${surpriseSetItemNameFromLabel(drawn.label)}”.`,
+  );
+  await postSpinChat(
+    p.liveRoomId,
+    `${chatUser(p)} got ${chatName(drawn.label)} on a trade (handed back ${chatName(current)} + ${chatName(otherLabel)})`,
   );
   console.info("[surprise-set tools] trade", { purchaseId: p.id, otherPurchaseId: other.id, current, otherLabel, next: drawn.label });
   return { purchaseId: p.id, otherPurchaseId: other.id, label: drawn.label, handedBack };
