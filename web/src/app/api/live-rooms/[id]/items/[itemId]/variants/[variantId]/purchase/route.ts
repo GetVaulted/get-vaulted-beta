@@ -282,9 +282,14 @@ export async function POST(
         if (quantity > 1) {
           throw Object.assign(new Error("RANDOM_REVEAL_QUANTITY_LIMIT"), { code: "RANDOM_REVEAL_QUANTITY_LIMIT" });
         }
-        // Surprise Sets: one spin at a time. Wait until the seller has answered Stash / Pass / Trade for the last one.
-        if (Array.isArray(item.surpriseSetItems) && item.surpriseSetItems.length > 0 && (await surpriseSpinInProgress(tx, item.id))) {
-          throw Object.assign(new Error("SURPRISE_SPIN_IN_PROGRESS"), { code: "SURPRISE_SPIN_IN_PROGRESS" });
+        // Surprise Sets: one spin at a time, from the moment a buyer starts paying until the seller answers
+        // Stash / Pass / Trade. Lock the item row first so two buyers tapping in the same instant take turns:
+        // the second one waits here, then sees the first one's purchase and is told to wait.
+        if (Array.isArray(item.surpriseSetItems) && item.surpriseSetItems.length > 0) {
+          await tx.$queryRaw`SELECT id FROM "LiveRoomItem" WHERE id = ${item.id} FOR UPDATE`;
+          if (await surpriseSpinInProgress(tx, item.id)) {
+            throw Object.assign(new Error("SURPRISE_SPIN_IN_PROGRESS"), { code: "SURPRISE_SPIN_IN_PROGRESS" });
+          }
         }
         // FIX 3: raw `quantityRemaining` (inventory count) can diverge from the number of unclaimed
         // pool labels (e.g. misconfigured inventory). Never allow/charge a purchase once every label
