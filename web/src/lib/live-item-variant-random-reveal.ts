@@ -16,7 +16,7 @@ import {
   VAULT_REVEAL_DEFAULT_DURATION_MS,
   type VaultRevealSpinPayload,
 } from "@/lib/vault-reveal-spin";
-import { SURPRISE_SET_MAX_UNITS } from "../../../shared/surprise-set";
+import { SURPRISE_SET_MAX_UNITS, surpriseSetItemNameFromLabel } from "../../../shared/surprise-set";
 import { buildSurpriseCardFields } from "../../../shared/surprise-reveal-card";
 import {
   normalizeCustomRandomPoolLabels,
@@ -136,8 +136,17 @@ export function buildRandomRevealSpinPayload(args: {
   // A re-spin needs its own id, or clients that already played `random-<purchase>` would skip it.
   const spinId = `random-${args.purchaseId}${args.respinNumber && args.respinNumber > 0 ? `-r${args.respinNumber}` : ""}`;
   const winner = args.remaining[args.winnerIndex]!;
+  // The shuffle only shows items that can still be won: an item whose every unit is already taken (or held
+  // aside for another spin) must not appear, or the room thinks it is still in play. `remaining` is exactly
+  // the units open for this draw, winner included, so the names come from it (in the seller's item order).
+  const openNames = args.surpriseSetItemNames
+    ? new Set(args.remaining.map((r) => surpriseSetItemNameFromLabel(r.label).toLowerCase()))
+    : null;
   const surpriseCard = args.surpriseSetItemNames
-    ? buildSurpriseCardFields(args.surpriseSetItemNames, winner.label) ?? undefined
+    ? buildSurpriseCardFields(
+        args.surpriseSetItemNames.filter((n) => openNames!.has(n.trim().toLowerCase())),
+        winner.label,
+      ) ?? undefined
     : undefined;
   if (surpriseCard) {
     // Surprise Sets can hold 500 units. Clients without the card (older app builds) fall back to the

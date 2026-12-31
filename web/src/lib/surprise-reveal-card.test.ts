@@ -101,6 +101,40 @@ describe("Surprise Set reveal payload", () => {
     expect(spin.surpriseCard?.cardWinner).toBe("pick a box");
   });
 
+  it("only shuffles items that can still be won, never ones already taken", () => {
+    // Bills and Jets are gone (every unit drawn or held aside), so `remaining` no longer holds them.
+    const spin = buildRandomRevealSpinPayload({
+      purchaseId: "p4",
+      itemTitle: "Hobby box",
+      remaining: [
+        { label: "Dolphins", abbr: "MIA" },
+        { label: "Pack (1 of 2)", abbr: "PACK" },
+        { label: "Pack (2 of 2)", abbr: "PACK" },
+      ],
+      winnerIndex: 1,
+      buyerUsername: "kim",
+      surpriseSetItemNames: ["Bills", "Dolphins", "Jets", "Pack"],
+    });
+    expect(spin.surpriseCard?.cardItems).toEqual(["Dolphins", "Pack"]);
+    expect(spin.labels).toEqual(["Dolphins", "Pack"]);
+    expect(spin.winnerLabel).toBe("Pack");
+  });
+
+  it("keeps an item on the wheel while any one of its units is still open", () => {
+    const spin = buildRandomRevealSpinPayload({
+      purchaseId: "p5",
+      itemTitle: "Hobby box",
+      remaining: [
+        { label: "Pack (2 of 3)", abbr: "PACK" },
+        { label: "Chase", abbr: "CH" },
+      ],
+      winnerIndex: 1,
+      buyerUsername: "kim",
+      surpriseSetItemNames: ["Chase", "Pack"],
+    });
+    expect(spin.surpriseCard?.cardItems).toEqual(["Chase", "Pack"]);
+  });
+
   it("leaves non-Surprise random reveals on the reel", () => {
     const spin = buildRandomRevealSpinPayload({
       purchaseId: "p2",
