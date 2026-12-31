@@ -120,6 +120,8 @@ export async function createLiveRoomQueueItem(
     teamBoardNcaa?: boolean;
     teamBoardLeagueExtras?: string[];
     customRandomPoolLabels?: string[] | null;
+    surpriseSetItems?: Array<{ name: string; quantity: number; msrpUsd: number; weightOz?: number }> | null;
+    maxLabelWeightOz?: number | null;
   },
 ): Promise<string> {
   const body: Record<string, unknown> = {
@@ -150,6 +152,10 @@ export async function createLiveRoomQueueItem(
   }
   if (input.customRandomPoolLabels?.length) {
     body.customRandomPoolLabels = input.customRandomPoolLabels;
+  }
+  if (input.surpriseSetItems?.length) {
+    body.surpriseSetItems = input.surpriseSetItems;
+    if (input.maxLabelWeightOz != null) body.maxLabelWeightOz = input.maxLabelWeightOz;
   }
   if (input.sellerShippingProfileId?.trim()) {
     body.sellerShippingProfileId = input.sellerShippingProfileId.trim();

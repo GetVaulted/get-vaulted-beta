@@ -25,6 +25,10 @@ import {
   buildRandomPlayerVariant,
   parsePlayerSpotList,
 } from '../../../shared/live-player-spot-list';
+import {
+  validateSurpriseSetItems,
+  validateSurpriseSetMaxLabelWeightOz,
+} from '../../../shared/surprise-set';
 
 export type LiveLotSaleType =
   | 'auction'
@@ -36,7 +40,9 @@ export type LiveLotSaleType =
   | 'pyp'
   | 'random_pyp'
   /** Sweet 16 Break: all 32 NFL teams on the board, sales stop at 16 sold, then a live draft hands out the other 16. */
-  | 'sweet16';
+  | 'sweet16'
+  /** Sealed items sold at one price per spin; each spin draws one unit at random. */
+  | 'surprise_set';
 
 export type LiveLotApiSalesFormat =
   | 'auction'
@@ -62,6 +68,10 @@ export type QuickLiveLotInput = {
   includeLeagueExtras?: LeagueExtraSpotKey[];
   /** Multiline player paste for PYP / random PYP. */
   playerListText?: string;
+  /** Surprise Set contents (names, quantities, retail prices, optional weights). */
+  surpriseSetItems?: unknown;
+  /** Surprise Set: start another shipping label past this many ounces (null / blank = no limit). */
+  surpriseMaxLabelOz?: string;
 };
 
 export type QuickLiveLotValues = {
@@ -78,6 +88,8 @@ export type QuickLiveLotValues = {
   teamBoardNcaa?: boolean;
   teamBoardLeagueExtras?: LeagueExtraSpotKey[];
   customRandomPoolLabels?: string[] | null;
+  surpriseSetItems?: Array<{ name: string; quantity: number; msrpUsd: number; weightOz?: number }>;
+  maxLabelWeightOz?: number | null;
 };
 
 export function isBreakLotSaleType(
@@ -411,6 +423,39 @@ export function validateQuickLiveLot(
         variantAssignmentMode: 'random',
         variants: [buildRandomPlayerVariant(spotPrice, parsed.names.length)],
         customRandomPoolLabels: parsed.names,
+      },
+    };
+  }
+
+  if (input.saleType === 'surprise_set') {
+    const unitPrice = parseUsdInput(input.price);
+    if (unitPrice == null) {
+      return { ok: false, message: 'Enter a price per spin.' };
+    }
+    const check = validateSurpriseSetItems(input.surpriseSetItems, title);
+    if (!check.ok) {
+      return { ok: false, message: check.message };
+    }
+    const labelCap = validateSurpriseSetMaxLabelWeightOz(
+      input.surpriseMaxLabelOz?.trim() ? Number(input.surpriseMaxLabelOz) : null,
+    );
+    if (!labelCap.ok) {
+      return { ok: false, message: labelCap.message };
+    }
+    return {
+      ok: true,
+      values: {
+        title,
+        saleType: 'surprise_set',
+        quantity: 1,
+        startingBidUsd: null,
+        reservePriceUsd: null,
+        priceUsd: unitPrice,
+        salesFormat: 'player_selection',
+        variantAssignmentMode: 'random',
+        variants: [{ ...buildRandomPlayerVariant(unitPrice, check.totalUnits), label: 'Surprise unit' }],
+        surpriseSetItems: check.items,
+        maxLabelWeightOz: labelCap.value,
       },
     };
   }

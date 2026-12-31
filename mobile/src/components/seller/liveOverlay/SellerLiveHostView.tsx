@@ -332,7 +332,10 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
 
   const commerceBottom = Math.max(insets.bottom, spacing.xs);
   const displayItem = console.activeItem;
-  const showTeamsBoard = Boolean(displayItem && isVariantSalesFormat(displayItem.salesFormat) && (displayItem.variants?.length ?? 0) > 0);
+  const isSurpriseSetLot = (displayItem?.surpriseSetItems?.length ?? 0) > 0;
+  const showTeamsBoard = Boolean(
+    displayItem && !isSurpriseSetLot && isVariantSalesFormat(displayItem.salesFormat) && (displayItem.variants?.length ?? 0) > 0,
+  );
   const salesAttentionCount = useMemo(() => {
     const failedSales = console.recentSales.filter((r) => r.paymentTone === 'retry').length;
     return console.paymentFailures.length + failedSales;
@@ -885,6 +888,8 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
             onObs={() => setBroadcastOpen(true)}
             showTeamsBoard={showTeamsBoard}
             onTeams={() => setTeamsBoardOpen(true)}
+            showItemsEditor={isSurpriseSetLot}
+            onItems={() => displayItem && openLotEditor(displayItem)}
             broadcastPhase={host.broadcastPhase}
             roomStatus={roomStatus}
             streamOnAir={broadcastOnAir}
