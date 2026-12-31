@@ -12,15 +12,20 @@ describe("surpriseSpinInProgress", () => {
     expect(await surpriseSpinInProgress(dbWith(0), "item")).toBe(false);
   });
 
-  it("only looks at paid, unanswered spins that hold a result, on this item", async () => {
+  it("counts spins that are waiting on the seller, being drawn, or being paid for right now", async () => {
     const db = dbWith(0);
-    await surpriseSpinInProgress(db, "item-7");
+    const now = new Date("2026-12-31T04:00:00Z");
+    await surpriseSpinInProgress(db, "item-7", now);
+    const recent = new Date("2026-12-31T03:58:00Z"); // 2 minutes earlier
     expect(db.liveItemVariantPurchase.count).toHaveBeenCalledWith({
       where: {
         liveRoomItemId: "item-7",
-        paymentStatus: "paid",
-        revealDecidedAt: null,
-        OR: [{ revealedLabel: { not: null } }, { revealHeldLabels: { isEmpty: false } }],
+        OR: [
+          { paymentStatus: "paid", revealDecidedAt: null, revealedLabel: { not: null } },
+          { paymentStatus: "paid", revealDecidedAt: null, revealHeldLabels: { isEmpty: false } },
+          { paymentStatus: "paid", revealDecidedAt: null, createdAt: { gte: recent } },
+          { paymentStatus: "pending_payment", createdAt: { gte: recent } },
+        ],
       },
     });
   });

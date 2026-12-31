@@ -229,6 +229,7 @@ describe("variant purchase route — random-reveal validation", () => {
 
     const txWithOpenSpins = (openSpins: number) =>
       makeTx({
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "item_1" }]),
         liveItemVariant: {
           findFirst: vi.fn().mockResolvedValue(surpriseVariant()),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -249,6 +250,8 @@ describe("variant purchase route — random-reveal validation", () => {
       const body = (await res.json()) as { code?: string; error?: string };
       expect(body.code).toBe("SURPRISE_SPIN_IN_PROGRESS");
       expect(body.error).toMatch(/finishing the last spin/i);
+      // the item row was locked first, so simultaneous buyers take turns
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
       // nothing was reserved or charged
       expect(tx.liveItemVariant.updateMany).not.toHaveBeenCalled();
       expect(tx.liveItemVariantPurchase.create).not.toHaveBeenCalled();
