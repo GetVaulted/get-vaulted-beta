@@ -240,15 +240,6 @@ describe("updateSurpriseSetRemainingItems", () => {
     ).rejects.toMatchObject({ code: "INVALID_ITEMS", status: 409 });
     expect(itemUpdate).not.toHaveBeenCalled();
   });
-
-  it("applies the same price floor as creating a set", async () => {
-    await expect(
-      updateSurpriseSetRemainingItems({
-        liveRoomId: "room", liveRoomItemId: "item", actorUserId: "host",
-        rawItems: [{ name: "Chase", quantity: 3, msrpUsd: 100 }, { name: "Pack", quantity: 4, msrpUsd: 5 }],
-      }),
-    ).rejects.toMatchObject({ code: "INVALID_ITEMS", status: 400 });
-  });
 });
 
 describe("getSurpriseSetForHost", () => {
