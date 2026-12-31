@@ -273,12 +273,17 @@ async function assignedLabelsForItem(
     where: {
       liveRoomItemId,
       paymentStatus: "paid",
-      revealedLabel: { not: null },
-      ...(excludePurchaseId ? { id: { not: excludePurchaseId } } : {}),
+      OR: [{ revealedLabel: { not: null } }, { revealHeldLabels: { isEmpty: false } }],
     },
-    select: { revealedLabel: true },
+    select: { id: true, revealedLabel: true, revealHeldLabels: true },
   });
-  return new Set(assigned.map((r) => r.revealedLabel!.trim().toLowerCase()));
+  const taken = new Set<string>();
+  for (const r of assigned) {
+    if (r.revealedLabel && r.id !== excludePurchaseId) taken.add(r.revealedLabel.trim().toLowerCase());
+    // Results the seller passed on ("spin 2, keep 1") stay out of the draw until the seller decides.
+    for (const held of r.revealHeldLabels ?? []) taken.add(held.trim().toLowerCase());
+  }
+  return taken;
 }
 
 async function resolveRandomPool(args: {
@@ -347,6 +352,8 @@ export async function executeRandomVariantRevealOnPurchase(args: {
   customLabels?: string[] | null;
   /** Set when the seller spins an already-paid purchase again (Surprise Set tools). */
   respinNumber?: number;
+  /** Labels this draw must not land on (a trade never hands back one of the two items just given up). */
+  excludeLabels?: string[];
 }): Promise<{ label: string; abbr: string } | null> {
   const pool = await resolveRandomPool({
     liveRoomItemId: args.liveRoomItemId,
@@ -360,6 +367,7 @@ export async function executeRandomVariantRevealOnPurchase(args: {
 
   for (let attempt = 0; attempt < MAX_DRAW_ATTEMPTS; attempt++) {
     const taken = await assignedLabelsForItem(prisma, args.liveRoomItemId, args.purchaseId);
+    for (const l of args.excludeLabels ?? []) taken.add(l.trim().toLowerCase());
     const remaining = shuffled(pool.filter((p) => !taken.has(p.label.trim().toLowerCase())));
     if (remaining.length === 0) return null;
 

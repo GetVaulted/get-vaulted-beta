@@ -613,6 +613,36 @@ export function respinSurpriseUnit(args: { accessToken: string; roomId: string; 
   );
 }
 
+/** Surprise Set prompt — STASH: keep a result for the buyer (the latest, or an earlier one this spin landed on). */
+export function stashSurpriseUnit(args: { accessToken: string; roomId: string; purchaseId: string; label?: string | null }): Promise<{ label: string | null }> {
+  return surpriseToolRequest(
+    `/api/live-rooms/${encodeURIComponent(args.roomId)}/reveals/${encodeURIComponent(args.purchaseId)}/stash`,
+    args.accessToken,
+    { method: 'POST', body: JSON.stringify(args.label ? { label: args.label } : {}) },
+    (j) => ({ label: typeof j.label === 'string' ? j.label : null }),
+  );
+}
+
+/** Surprise Set prompt — PASS: spin again; the result it landed on is held aside so it can still be kept. */
+export function passSurpriseUnit(args: { accessToken: string; roomId: string; purchaseId: string }): Promise<{ label: string | null }> {
+  return surpriseToolRequest(
+    `/api/live-rooms/${encodeURIComponent(args.roomId)}/reveals/${encodeURIComponent(args.purchaseId)}/pass`,
+    args.accessToken,
+    { method: 'POST', body: JSON.stringify({}) },
+    (j) => ({ label: typeof j.label === 'string' ? j.label : null }),
+  );
+}
+
+/** Surprise Set prompt — TRADE: hand back this result plus one stashed item for one new spin. */
+export function tradeSurpriseUnits(args: { accessToken: string; roomId: string; purchaseId: string; otherPurchaseId: string }): Promise<{ label: string | null }> {
+  return surpriseToolRequest(
+    `/api/live-rooms/${encodeURIComponent(args.roomId)}/reveals/${encodeURIComponent(args.purchaseId)}/trade`,
+    args.accessToken,
+    { method: 'POST', body: JSON.stringify({ otherPurchaseId: args.otherPurchaseId }) },
+    (j) => ({ label: typeof j.label === 'string' ? j.label : null }),
+  );
+}
+
 export type SurpriseSetForHost = {
   title: string;
   unitPriceUsd: number;

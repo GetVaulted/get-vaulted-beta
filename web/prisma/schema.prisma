@@ -1682,6 +1682,12 @@ model LiveItemVariantPurchase {
   revealReturnedLabel     String?
   /// How many times the seller has spun this purchase again (distinct reveal id for each replay).
   revealRespinCount       Int                           @default(0)
+  /// Surprise Sets: set once the seller answers the Stash / Pass / Trade prompt for this spin. Null while the
+  /// prompt is still open. Rows from before the prompt existed are filled in by the migration.
+  revealDecidedAt         DateTime?
+  /// Surprise Sets ("spin 2, keep 1"): earlier results the seller passed on while the prompt is open. They stay
+  /// out of the pool until the seller stashes one (the rest go back) or trades.
+  revealHeldLabels        String[]                      @default([])
   /// Set once a Sweet 16 draft pick (manual or auto-assigned) resolves this purchase's team.
   sweet16DraftPick        LiveSweet16DraftPick?
   /// Shared id when multiple spots are paid in one checkout (one Order / one PaymentIntent).

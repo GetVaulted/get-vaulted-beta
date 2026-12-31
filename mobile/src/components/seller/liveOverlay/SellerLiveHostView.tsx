@@ -77,6 +77,7 @@ import { SellerConsoleActionBar, sellerHeaderBlockHeight, SELLER_HEADER_TOOLBAR_
 import { SellerHostSideRail } from './SellerHostSideRail';
 import { SellerHostGiveawayRail } from './SellerHostGiveawayRail';
 import { SellerLiveSalesSheet } from './SellerLiveSalesSheet';
+import { SurpriseDecisionPrompt } from './SurpriseDecisionPrompt';
 import { LiveShowNotesSheet } from '../../live/LiveShowNotesSheet';
 import { hasLiveShowNotes, normalizeLiveShowNotes } from '../../../lib/liveShowNotes';
 import { SellerBreakSpotBoardSheet } from './SellerBreakSpotBoardSheet';
@@ -1285,6 +1286,19 @@ export function SellerLiveHostView({ navigation, roomId, accessToken, host, init
           await console.refreshConsole();
         }}
         onToast={showGiveawayToast}
+      />
+
+      <SurpriseDecisionPrompt
+        decisions={console.surpriseDecisions}
+        accessToken={accessToken}
+        roomId={roomId}
+        onChanged={async () => {
+          await console.syncSales();
+        }}
+        onToast={(msg) => {
+          setShareToast(msg);
+          setTimeout(() => setShareToast(null), 2200);
+        }}
       />
 
       <SellerLiveSalesSheet

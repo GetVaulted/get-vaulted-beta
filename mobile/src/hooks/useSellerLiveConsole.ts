@@ -7,6 +7,7 @@ import {
   type HostConsolePayload,
   type HostPaymentFailureRow,
   type HostRecentSaleRow,
+  type HostSurpriseDecision,
   type HostSellerShowSummary,
 } from '../api/liveHostRepository';
 import {
@@ -70,6 +71,7 @@ export function useSellerLiveConsole({
   const [items, setItems] = useState<LiveRoomItemRow[]>([]);
   const [giveaways, setGiveaways] = useState<LiveGiveawayRow[]>([]);
   const [recentSales, setRecentSales] = useState<HostRecentSaleRow[]>([]);
+  const [surpriseDecisions, setSurpriseDecisions] = useState<HostSurpriseDecision[]>([]);
   const [sellerSummary, setSellerSummary] = useState<HostSellerShowSummary | null>(null);
   const [paymentFailures, setPaymentFailures] = useState<HostPaymentFailureRow[]>([]);
   const [activeItem, setActiveItem] = useState<LiveRoomItemRow | null>(null);
@@ -117,6 +119,8 @@ export function useSellerLiveConsole({
     (data: Awaited<ReturnType<typeof fetchHostConsole>>) => {
       setItems((prev) => mergeLiveRoomItemsById(prev, data.items));
       setGiveaways(data.giveaways);
+      // Sent on the light poll too, so the Stash / Pass / Trade prompt shows up within seconds of a spin.
+      if (data.surpriseDecisions) setSurpriseDecisions(data.surpriseDecisions);
       if (data.syncScope !== 'lite') {
         setRecentSales(data.recentSales);
         setPaymentFailures(data.paymentFailures);
@@ -1059,6 +1063,7 @@ export function useSellerLiveConsole({
     },
     syncSales: () => reload({ soft: true, force: true }),
     recentSales,
+    surpriseDecisions,
     sellerSummary,
     paymentFailures,
     recordRandomSpotClaim,
