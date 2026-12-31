@@ -350,7 +350,7 @@ export async function updateSurpriseSetRemainingItems(args: {
   });
   if (!variant) throw new SurpriseSetToolError("NOT_SURPRISE_SET", "This set has no unit price.", 409);
 
-  const check = validateSurpriseSetItems(args.rawItems, item.title, variant.priceUsd);
+  const check = validateSurpriseSetItems(args.rawItems, item.title);
   if (!check.ok) throw new SurpriseSetToolError("INVALID_ITEMS", check.message, 400);
 
   const claimed = (

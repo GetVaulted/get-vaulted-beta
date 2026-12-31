@@ -88,21 +88,17 @@ describe("validateSurpriseSetItems", () => {
   });
 });
 
-describe("price floor", () => {
-  it("allows a unit price at or below the lowest retail price", () => {
-    expect(validateSurpriseSetItems(goodItems, "Set", 8).ok).toBe(true);
-    expect(validateSurpriseSetItems(goodItems, "Set", 5.5).ok).toBe(true);
-  });
-
-  it("rejects a unit price above the lowest retail price", () => {
-    const r = validateSurpriseSetItems(goodItems, "Set", 8.01);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/lowest-value item/);
-  });
-
-  it("is skipped when no price is given", () => {
-    expect(validateSurpriseSetItems(goodItems, "Set").ok).toBe(true);
-    expect(validateSurpriseSetItems(goodItems, "Set", null).ok).toBe(true);
+describe("pricing", () => {
+  it("has no price floor: a set can have items worth less than the price of a spin", () => {
+    // A $20 spin with a $3 common and a $200 chase item is a normal Surprise Set.
+    const r = validateSurpriseSetItems(
+      [
+        { name: "Common", quantity: 18, msrpUsd: 3 },
+        { name: "Chase", quantity: 2, msrpUsd: 200 },
+      ],
+      "Set",
+    );
+    expect(r.ok).toBe(true);
   });
 });
 

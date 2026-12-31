@@ -35,9 +35,8 @@ export function surpriseRowsToItems(rows: SurpriseSetRow[]) {
 export function validateSurpriseRows(
   rows: SurpriseSetRow[],
   title: string,
-  unitPriceUsd?: number | null,
 ): SurpriseSetValidation {
-  return validateSurpriseSetItems(surpriseRowsToItems(rows), title, unitPriceUsd);
+  return validateSurpriseSetItems(surpriseRowsToItems(rows), title);
 }
 
 /** Validate the "max ounces per label" box: blank = no limit. */
@@ -52,15 +51,13 @@ type Props = {
   maxLabelOz: string;
   onMaxLabelOzChange: (value: string) => void;
   title: string;
-  /** Price per unit the seller entered (checked against the lowest retail price). */
-  unitPriceUsd?: number | null;
 };
 
 const inputClass =
   "w-full rounded-lg border border-white/10 bg-[#0c0c10] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600";
 
-export function SurpriseSetFields({ rows, onChange, maxLabelOz, onMaxLabelOzChange, title, unitPriceUsd }: Props) {
-  const result = useMemo(() => validateSurpriseRows(rows, title, unitPriceUsd), [rows, title, unitPriceUsd]);
+export function SurpriseSetFields({ rows, onChange, maxLabelOz, onMaxLabelOzChange, title }: Props) {
+  const result = useMemo(() => validateSurpriseRows(rows, title), [rows, title]);
   const anyFilled = rows.some((r) => r.name.trim());
   const totalUnits = rows.reduce((sum, r) => {
     const q = Number(r.quantity);

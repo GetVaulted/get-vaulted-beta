@@ -61,8 +61,6 @@ function cleanName(raw: unknown): string {
 export function validateSurpriseSetItems(
   raw: unknown,
   title?: string,
-  /** Price the buyer pays per unit. When given, it may not exceed the lowest retail price in the set. */
-  unitPriceUsd?: number | null,
 ): SurpriseSetValidation {
   if (!Array.isArray(raw)) return { ok: false, message: 'Add the items in this set.' };
 
@@ -137,17 +135,6 @@ export function validateSurpriseSetItems(
   // No minimum odds for the top item: a single 1-of-500 chase unit is allowed. Buyers still see
   // every item's live odds (RandomRevealDisclosure) and confirm 18+ before they can pay.
   const topItemOdds = topUnits / totalUnits;
-
-  // Price floor: a buyer must never pay more than the retail value of the least valuable unit.
-  if (typeof unitPriceUsd === 'number' && Number.isFinite(unitPriceUsd)) {
-    const lowest = items.reduce((a, b) => (b.msrpUsd < a.msrpUsd ? b : a));
-    if (Math.round(unitPriceUsd * 100) > Math.round(lowest.msrpUsd * 100)) {
-      return {
-        ok: false,
-        message: `The price per unit ($${unitPriceUsd.toFixed(2)}) can’t be higher than the retail price of the lowest-value item, “${lowest.name}” ($${lowest.msrpUsd.toFixed(2)}). Lower the price or remove that item, so every buyer gets at least what they paid for.`,
-      };
-    }
-  }
 
   if (title) {
     const banned = findProhibitedSurpriseWording(title);

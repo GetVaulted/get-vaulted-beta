@@ -46,7 +46,6 @@ export function EditSurpriseSetModal({
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [unitPrice, setUnitPrice] = useState<number | null>(null);
   const [payingNow, setPayingNow] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -65,7 +64,6 @@ export function EditSurpriseSetModal({
     fetchSurpriseSetForHost({ accessToken, roomId, itemId })
       .then((set) => {
         if (cancelled) return;
-        setUnitPrice(set.unitPriceUsd);
         setPayingNow(set.payingNow);
         setRows(
           set.items.map((i) => ({
@@ -98,7 +96,7 @@ export function EditSurpriseSetModal({
         })),
     [rows],
   );
-  const check = useMemo(() => validateSurpriseSetItems(items, item?.title, unitPrice), [items, item?.title, unitPrice]);
+  const check = useMemo(() => validateSurpriseSetItems(items, item?.title), [items, item?.title]);
   const belowDrawn = (rows ?? []).find((r) => r.name.trim() && Number(r.quantity) < r.drawn);
   const problem = belowDrawn
     ? `“${belowDrawn.name}” has already been drawn ${belowDrawn.drawn} time${belowDrawn.drawn === 1 ? '' : 's'}. Its quantity can’t go below ${belowDrawn.drawn}.`
