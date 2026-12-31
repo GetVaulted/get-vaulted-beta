@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { revealChatLineBuyer } from "../../../shared/reveal-chat-hold";
 
 const purchaseFind = vi.fn();
 const purchaseUpdate = vi.fn();
@@ -12,6 +13,8 @@ const itemFind = vi.fn();
 const itemFindMany = vi.fn();
 const itemUpdate = vi.fn();
 const roomUpdate = vi.fn();
+const roomFind = vi.fn();
+const messageCreate = vi.fn();
 const adjustmentCreate = vi.fn();
 const sessionItemFind = vi.fn();
 const sessionItemUpdate = vi.fn();
@@ -38,7 +41,8 @@ vi.mock("@/lib/prisma", () => ({
     },
     liveItemVariant: { findUnique: (...a: unknown[]) => variantFind(...a), findFirst: (...a: unknown[]) => variantFindFirst(...a), update: (...a: unknown[]) => variantUpdate(...a) },
     liveRoomItem: { findUnique: (...a: unknown[]) => itemFind(...a), findMany: (...a: unknown[]) => itemFindMany(...a), update: (...a: unknown[]) => itemUpdate(...a) },
-    liveRoom: { update: (...a: unknown[]) => roomUpdate(...a) },
+    liveRoom: { update: (...a: unknown[]) => roomUpdate(...a), findUnique: (...a: unknown[]) => roomFind(...a) },
+    liveRoomMessage: { create: (...a: unknown[]) => messageCreate(...a) },
     surpriseSetAdjustment: { create: (...a: unknown[]) => adjustmentCreate(...a) },
     liveShippingSessionItem: { findUnique: (...a: unknown[]) => sessionItemFind(...a), update: (...a: unknown[]) => sessionItemUpdate(...a) },
     order: { findUnique: (...a: unknown[]) => orderFind(...a) },
@@ -49,6 +53,7 @@ vi.mock("@/lib/prisma", () => ({
 const notify = vi.fn();
 vi.mock("@/lib/notifications", () => ({ createNotification: (...a: unknown[]) => notify(...a) }));
 vi.mock("@/lib/realtime-emit-server", () => ({
+  emitLiveRoomMessageById: vi.fn().mockResolvedValue(undefined),
   emitBreakSpotsChanged: vi.fn(),
   emitLiveRoomQueueItemsChanged: vi.fn(),
 }));
@@ -80,6 +85,9 @@ function setCounts(paying: number, waiting = 0) {
   );
 }
 
+/** The chat lines posted in the live room, in order. */
+const chatLines = () => messageCreate.mock.calls.map((c) => (c[0] as { data: { body: string } }).data.body);
+
 const SET = [
   { name: "Chase", quantity: 3, msrpUsd: 100 },
   { name: "Pack", quantity: 4, msrpUsd: 8 },
@@ -103,7 +111,7 @@ const paid = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   [
     purchaseFind, purchaseUpdate, purchaseUpdateMany, purchaseFindMany, purchaseCount, variantFind, variantFindFirst,
-    variantUpdate, itemFind, itemFindMany, itemUpdate, roomUpdate, adjustmentCreate, sessionItemFind, sessionItemUpdate, orderFind,
+    variantUpdate, itemFind, itemFindMany, itemUpdate, roomUpdate, roomFind, messageCreate, adjustmentCreate, sessionItemFind, sessionItemUpdate, orderFind,
     packageCount, draw, poolCount, applyWeight, notify,
   ].forEach((m) => {
     m.mockReset();
@@ -117,6 +125,8 @@ beforeEach(() => {
   variantFind.mockResolvedValue({ quantityInitial: 7, quantityRemaining: 0, status: "sold_out", quantityRemaining0: 0 });
   adjustmentCreate.mockResolvedValue({});
   roomUpdate.mockResolvedValue({});
+  roomFind.mockResolvedValue({ sellerId: "seller" });
+  messageCreate.mockResolvedValue({ id: "m1" });
   itemUpdate.mockResolvedValue({});
   variantUpdate.mockResolvedValue({});
 });
@@ -134,6 +144,7 @@ describe("takeOutSurpriseReveal", () => {
     expect(variantUpdate).toHaveBeenCalledWith({ where: { id: "var" }, data: { quantityRemaining: 1, status: "available" } });
     expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", type: "surprise_set_changed", body: expect.stringContaining("Chase") }));
     expect(adjustmentCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "take_out", previousLabel: "Chase (2 of 3)", actorUserId: "host" }) });
+    expect(chatLines()).toEqual(["Chase went back in the set for @kim"]);
   });
 
   it("is refused once a label exists for the buyer's order", async () => {
@@ -184,6 +195,7 @@ describe("respinSurpriseReveal", () => {
     expect(variantUpdate).not.toHaveBeenCalled();
     expect(applyWeight).toHaveBeenCalledWith(expect.objectContaining({ revealedLabel: "Pack (1 of 4)" }));
     expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", body: expect.stringMatching(/Chase.*Pack/) }));
+    expect(chatLines()).toEqual(["@kim got Pack on a re-spin (gave back Chase)"]);
   });
 
   it("gives a taken-out spin a fresh unit and uses up one unit of stock again", async () => {
@@ -289,6 +301,11 @@ describe("the Stash / Pass / Trade prompt", () => {
         data: expect.objectContaining({ revealedLabel: "Chase (2 of 3)", revealHeldLabels: [], revealDecidedAt: expect.any(Date) }),
       });
       expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", body: expect.stringContaining("keeping") }));
+      expect(chatLines()).toEqual(["@kim got to keep Chase"]);
+      expect(messageCreate).toHaveBeenCalledWith({
+        data: { liveRoomId: "room", senderId: "seller", body: "@kim got to keep Chase", messageType: "system" },
+        select: { id: true },
+      });
     });
 
     it("can go back to a result the spin landed on earlier and sends the rest back to the set", async () => {
@@ -297,6 +314,7 @@ describe("the Stash / Pass / Trade prompt", () => {
       expect(r).toMatchObject({ label: "Chase (2 of 3)", returnedLabels: ["Pack (1 of 4)"] });
       expect(purchaseUpdateMany.mock.calls[0]![0].data).toMatchObject({ revealedLabel: "Chase (2 of 3)", revealHeldLabels: [] });
       expect(applyWeight).toHaveBeenCalledWith(expect.objectContaining({ revealedLabel: "Chase (2 of 3)" }));
+      expect(chatLines()).toEqual(["@kim got to keep Chase (picked from Chase, Pack)"]);
       expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", body: expect.stringContaining("Chase") }));
     });
 
@@ -332,6 +350,8 @@ describe("the Stash / Pass / Trade prompt", () => {
       expect(draw).toHaveBeenCalledWith(expect.objectContaining({ purchaseId: "p1", respinNumber: 1 }));
       expect(purchaseUpdate).toHaveBeenCalledWith({ where: { id: "p1" }, data: { revealRespinCount: 1 } });
       expect(variantUpdate).not.toHaveBeenCalled();
+      // the whole room can see what the spin got
+      expect(chatLines()).toEqual(["@kim got Pack on the next spin (passed on Chase)"]);
       // the buyer is told, never spun again silently
       expect(notify).toHaveBeenCalledWith(
         expect.anything(),
@@ -346,6 +366,24 @@ describe("the Stash / Pass / Trade prompt", () => {
       await passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" });
       expect(purchaseUpdateMany.mock.calls[0]![0].data.revealHeldLabels).toEqual(["Chase (2 of 3)", "Pack (1 of 4)"]);
       expect(draw).toHaveBeenCalledWith(expect.objectContaining({ respinNumber: 2 }));
+      expect(chatLines()).toEqual(["@kim got Pack on the next spin (passed on Chase, Pack)"]);
+    });
+
+    it("words every result line so the reveal animation is not spoiled in chat", async () => {
+      purchaseFind.mockResolvedValue(open());
+      poolCount.mockResolvedValue(5);
+      draw.mockResolvedValue({ label: "Pack (1 of 4)", abbr: "PK" });
+      await passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" });
+      // clients hold "@buyer got …" lines until that buyer's reveal has finished playing
+      expect(revealChatLineBuyer(chatLines()[0])).toBe("kim");
+    });
+
+    it("still passes when the chat post fails", async () => {
+      purchaseFind.mockResolvedValue(open());
+      poolCount.mockResolvedValue(5);
+      draw.mockResolvedValue({ label: "Pack (1 of 4)", abbr: "PK" });
+      messageCreate.mockRejectedValue(new Error("chat down"));
+      await expect(passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).resolves.toMatchObject({ label: "Pack (1 of 4)" });
     });
 
     it("says so when no other unit is left, and puts the result back if the draw fails", async () => {
@@ -401,6 +439,7 @@ describe("the Stash / Pass / Trade prompt", () => {
         expect.objectContaining({ purchaseId: "p1", excludeLabels: ["Chase (2 of 3)", "Pack (1 of 4)", "Pack (3 of 4)"] }),
       );
       expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", body: expect.stringContaining("new result") }));
+      expect(chatLines()).toEqual(["@kim got Chase on a trade (handed back Chase + Pack)"]);
     });
 
     it("only trades items this buyer already stashed from this same set", async () => {

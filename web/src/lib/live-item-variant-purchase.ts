@@ -32,6 +32,7 @@ import { ACTIVE_REFUND_REQUEST_STATUSES } from "@/lib/order-refund-eligibility";
 import { reportUrgentPaymentAnomaly } from "@/lib/cron-anomaly-alert";
 import { OrderRefundRequestKind, OrderRefundRequestStatus } from "@/generated/prisma/enums";
 import { releaseStoreCreditAndRestoreOrder } from "@/lib/store-credit-release";
+import { surpriseSetItemNameFromLabel } from "../../../shared/surprise-set";
 
 function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? process.env.NEXTAUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -299,7 +300,7 @@ export async function finalizeLiveItemVariantPurchasePaid(
         data: {
           liveRoomId: purchase.liveRoomId,
           senderId: room.sellerId,
-          body: `@${username} got ${displayLabel.trim()}`,
+          body: `@${username} got ${surpriseSetItemNameFromLabel(displayLabel.trim())}`,
           messageType: "system",
         },
       });
