@@ -344,6 +344,8 @@ export function useSellerLiveConsole({
           teamBoardNcaa: payload.teamBoardNcaa === true,
           teamBoardLeagueExtras: payload.teamBoardLeagueExtras,
           customRandomPoolLabels: payload.customRandomPoolLabels ?? null,
+          surpriseSetItems: payload.surpriseSetItems ?? null,
+          maxLabelWeightOz: payload.maxLabelWeightOz ?? null,
         });
         setItems((prev) => {
           const sortOrder = prev.reduce((max, item) => Math.max(max, item.sortOrder ?? 0), -1) + 1;
@@ -366,6 +368,7 @@ export function useSellerLiveConsole({
             salesFormat: payload.salesFormat,
             variantAssignmentMode: payload.variantAssignmentMode,
             teamBoardNcaa: payload.teamBoardNcaa === true,
+            surpriseSetItems: payload.surpriseSetItems?.map((i) => ({ name: i.name, quantity: i.quantity })) ?? null,
             variants: payload.variants?.map((variant, index) => ({
               id: `pending-${newItemId}-${index}`,
               label: variant.label,
@@ -391,7 +394,7 @@ export function useSellerLiveConsole({
           priceUsd: payload.priceUsd,
         });
         invalidateHostConsoleCache(roomId);
-        if (options?.saveForOtherShows) {
+        if (options?.saveForOtherShows && payload.saleType !== 'surprise_set') {
           try {
             const savedBuyingFormat = payload.salesFormat === 'auction' ? 'auction' : 'buy_now';
             const savedPriceUsd =

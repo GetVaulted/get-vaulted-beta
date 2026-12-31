@@ -38,6 +38,9 @@ type Props = {
   onObs: () => void;
   onTeams?: () => void;
   showTeamsBoard?: boolean;
+  /** Surprise Set lots have no teams: show an Items button that edits the set instead. */
+  onItems?: () => void;
+  showItemsEditor?: boolean;
   broadcastPhase: MobileHostBroadcastPhase;
   roomStatus: 'scheduled' | 'live' | 'ended';
   streamOnAir?: boolean;
@@ -80,6 +83,8 @@ export function SellerConsoleActionBar({
   onObs,
   onTeams,
   showTeamsBoard = false,
+  onItems,
+  showItemsEditor = false,
   broadcastPhase,
   roomStatus,
   canStartRoom,
@@ -199,6 +204,25 @@ export function SellerConsoleActionBar({
               <Text style={[styles.pillTxt, styles.givvyTxt, { fontSize: pillLabelSize, lineHeight: pillLineHeight }]}>
                 Givvys
               </Text>
+            </Pressable>
+          ) : null}
+          {showItemsEditor && onItems ? (
+            <Pressable
+              style={[
+                styles.actionBtn,
+                {
+                  minHeight: actionMinH,
+                  paddingHorizontal: actionPadH,
+                  paddingVertical: actionPadV,
+                  gap: Math.round(3 * scale),
+                },
+              ]}
+              onPress={onItems}
+              accessibilityLabel="Edit items in the Surprise Set"
+              hitSlop={Math.round(4 * scale)}
+            >
+              <Ionicons name="gift-outline" size={pillIcon} color="rgba(255,255,255,0.92)" />
+              <Text style={[styles.pillTxt, { fontSize: pillLabelSize, lineHeight: pillLineHeight }]}>Items</Text>
             </Pressable>
           ) : null}
           {showTeamsBoard && onTeams ? (

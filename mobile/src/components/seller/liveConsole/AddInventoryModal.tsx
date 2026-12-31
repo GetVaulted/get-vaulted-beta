@@ -53,19 +53,28 @@ import {
 } from '../../../lib/liveBreakPresets';
 import { SELLER_CONSOLE } from '../../../lib/sellerConsoleCopy';
 import { LEAGUE_EXTRA_SPOT_KEYS, type LeagueExtraSpotKey } from '../../../lib/nflNcaaSpot';
-import { RANDOM_BREAK_SALE_TYPES_ENABLED } from '../../../../../shared/live-break-feature-flags';
+import {
+  RANDOM_BREAK_SALE_TYPES_ENABLED,
+  SURPRISE_SET_SALE_TYPE_ENABLED,
+} from '../../../../../shared/live-break-feature-flags';
 import {
   parsePlayerSpotList,
   PLAYER_SPOT_MAX,
 } from '../../../../../shared/live-player-spot-list';
 import { useKeyboardInset } from '../../wallet/walletSheetKeyboard';
 import { colors, radii, spacing, vaultColors } from '../../../theme';
+import {
+  initialSurpriseSetDraftRows,
+  surpriseSetDraftRowsToItems,
+  type SurpriseSetDraftRow,
+} from '../../../lib/surpriseSetDraft';
 import { BreakSpotSetupGrid } from './BreakSpotSetupGrid';
+import { SurpriseSetItemsFields } from './SurpriseSetItemsFields';
 import { MoveSoldSpotsPanel } from './MoveSoldSpotsPanel';
 
 const THUMBNAIL_MAX_BYTES = 20 * 1024 * 1024;
 
-type SaleCategory = 'teams_divisions' | 'auction' | 'buy_now';
+type SaleCategory = 'teams_divisions' | 'auction' | 'buy_now' | 'surprise_set';
 type BreakSaleType = 'pyt' | 'pyd' | 'pyp' | 'random_pyt' | 'random_pyd' | 'random_pyp' | 'sweet16';
 type AddSourceTab = 'new' | 'shop' | 'copy' | 'move';
 
@@ -77,6 +86,9 @@ const SALE_CATEGORIES: { id: SaleCategory; label: string; sub: string }[] = [
   },
   { id: 'auction', label: SELLER_CONSOLE.saleCategoryAuction, sub: 'Timed bidding' },
   { id: 'buy_now', label: SELLER_CONSOLE.saleCategoryBuyNow, sub: 'Fixed price' },
+  ...(SURPRISE_SET_SALE_TYPE_ENABLED
+    ? [{ id: 'surprise_set' as const, label: 'Surprise Set', sub: 'Sealed items · random draw' }]
+    : []),
 ];
 
 const BREAK_VARIANTS: { id: BreakSaleType; label: string; sub: string }[] = [
@@ -104,6 +116,7 @@ function visibleBreakVariants(boardPack: LiveBoardPackId) {
 function saleCategoryForType(saleType: LiveLotSaleType): SaleCategory {
   if (saleType === 'buy_now') return 'buy_now';
   if (saleType === 'auction') return 'auction';
+  if (saleType === 'surprise_set') return 'surprise_set';
   return 'teams_divisions';
 }
 
@@ -167,6 +180,8 @@ export function AddInventoryModal({
   const [priorError, setPriorError] = useState<string | null>(null);
   const [selectedPriorRoomId, setSelectedPriorRoomId] = useState('');
   const [saveForOtherShows, setSaveForOtherShows] = useState(false);
+  const [surpriseRows, setSurpriseRows] = useState<SurpriseSetDraftRow[]>(initialSurpriseSetDraftRows);
+  const [surpriseMaxLabelOz, setSurpriseMaxLabelOz] = useState('');
 
   const resetDraft = () => {
     setAddSource('new');
@@ -190,6 +205,8 @@ export function AddInventoryModal({
     setPriorError(null);
     setSelectedPriorRoomId('');
     setSaveForOtherShows(false);
+    setSurpriseRows(initialSurpriseSetDraftRows());
+    setSurpriseMaxLabelOz('');
   };
 
   useEffect(() => {
@@ -330,6 +347,7 @@ export function AddInventoryModal({
   const setSaleCategory = (category: SaleCategory) => {
     if (category === 'auction') setSaleType('auction');
     else if (category === 'buy_now') setSaleType('buy_now');
+    else if (category === 'surprise_set') setSaleType('surprise_set');
     else setSaleType(breakSaleType);
   };
 
@@ -387,6 +405,8 @@ export function AddInventoryModal({
       includeNcaaSpot: boardPack === 'nfl' && includeNcaaSpot,
       includeLeagueExtras: boardPack === 'nfl' ? leagueExtras : [],
       playerListText,
+      surpriseSetItems: surpriseSetDraftRowsToItems(surpriseRows),
+      surpriseMaxLabelOz,
     });
     if (!validated.ok) {
       Alert.alert('Add product', validated.message);
@@ -419,7 +439,9 @@ export function AddInventoryModal({
             ? 'Price per player'
             : draft.saleType === 'sweet16'
               ? 'Price per team'
-              : 'Buy-it-now price';
+              : draft.saleType === 'surprise_set'
+                ? 'Price per spin'
+                : 'Buy-it-now price';
   const pricePlaceholder =
     draft.saleType === 'auction' ? '1' : isBreakLotSaleType(draft.saleType) ? '25' : '25';
   const breakSpots = breakSpotCountForSaleType(
@@ -836,6 +858,17 @@ export function AddInventoryModal({
               />
             ) : null}
 
+            {draft.saleType === 'surprise_set' ? (
+              <SurpriseSetItemsFields
+                rows={surpriseRows}
+                onChange={setSurpriseRows}
+                maxLabelOz={surpriseMaxLabelOz}
+                onMaxLabelOzChange={setSurpriseMaxLabelOz}
+                title={draft.title}
+                disabled={busy}
+              />
+            ) : null}
+
             <Text style={styles.fieldLbl}>Shipping profile</Text>
             <View style={styles.profileWrap}>
               {profileOptions.map((profile) => {
@@ -865,11 +898,20 @@ export function AddInventoryModal({
               keyboardType="number-pad"
               style={[
                 styles.input,
-                (isBreakLotSaleType(draft.saleType) || draft.saleType === 'sweet16') && styles.inputDisabled,
+                (isBreakLotSaleType(draft.saleType) ||
+                  draft.saleType === 'sweet16' ||
+                  draft.saleType === 'surprise_set') &&
+                  styles.inputDisabled,
               ]}
-              editable={!busy && !isBreakLotSaleType(draft.saleType) && draft.saleType !== 'sweet16'}
+              editable={
+                !busy &&
+                !isBreakLotSaleType(draft.saleType) &&
+                draft.saleType !== 'sweet16' &&
+                draft.saleType !== 'surprise_set'
+              }
             />
 
+            {draft.saleType !== 'surprise_set' ? (
             <Pressable
               style={styles.saveOtherRow}
               onPress={() => setSaveForOtherShows((prev) => !prev)}
@@ -887,6 +929,7 @@ export function AddInventoryModal({
                 </Text>
               </View>
             </Pressable>
+            ) : null}
 
             <View style={styles.actionRow}>
               <Pressable
