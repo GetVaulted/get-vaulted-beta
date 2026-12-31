@@ -6,6 +6,7 @@ import { resolveBuyerDefaultShippingForOrder } from "@/lib/live-buy-now-purchase
 import { finalizeLiveItemVariantPurchasePaid, releaseVariantPurchaseOnCheckoutExpired, reopenVariantPurchaseForRecovery } from "@/lib/live-item-variant-purchase";
 import { isVariantSalesFormat } from "@/lib/live-item-variant-presets";
 import { isRandomVariantAssignment, remainingRandomPoolCount } from "@/lib/live-item-variant-random-reveal";
+import { SURPRISE_SPIN_IN_PROGRESS_MESSAGE, surpriseSpinInProgress } from "@/lib/surprise-spin-gate";
 import {
   getLiveBuyerPaymentSessionState,
   settleLiveItemVariantPurchase,
@@ -248,6 +249,7 @@ export async function POST(
               auctionVariantId: true,
               activeSpotCommerceMode: true,
               variantAssignmentMode: true,
+              surpriseSetItems: true,
             },
           },
         },
@@ -279,6 +281,10 @@ export async function POST(
         // sale mode rather than silently under-delivering.
         if (quantity > 1) {
           throw Object.assign(new Error("RANDOM_REVEAL_QUANTITY_LIMIT"), { code: "RANDOM_REVEAL_QUANTITY_LIMIT" });
+        }
+        // Surprise Sets: one spin at a time. Wait until the seller has answered Stash / Pass / Trade for the last one.
+        if (Array.isArray(item.surpriseSetItems) && item.surpriseSetItems.length > 0 && (await surpriseSpinInProgress(tx, item.id))) {
+          throw Object.assign(new Error("SURPRISE_SPIN_IN_PROGRESS"), { code: "SURPRISE_SPIN_IN_PROGRESS" });
         }
         // FIX 3: raw `quantityRemaining` (inventory count) can diverge from the number of unclaimed
         // pool labels (e.g. misconfigured inventory). Never allow/charge a purchase once every label
@@ -457,6 +463,9 @@ export async function POST(
         { error: "Random reveal spots can only be purchased one at a time.", code },
         { status: 400 },
       );
+    }
+    if (code === "SURPRISE_SPIN_IN_PROGRESS") {
+      return NextResponse.json({ error: SURPRISE_SPIN_IN_PROGRESS_MESSAGE, code }, { status: 409 });
     }
     if (code === "RANDOM_REVEAL_POOL_EXHAUSTED") {
       return NextResponse.json(

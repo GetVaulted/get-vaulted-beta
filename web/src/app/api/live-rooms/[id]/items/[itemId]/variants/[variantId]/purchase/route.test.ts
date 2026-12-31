@@ -217,4 +217,55 @@ describe("variant purchase route — random-reveal validation", () => {
     await POST(postRequest({ quantity: 1 }), postParams());
     expect(hoisted.assertRandomPurchaseAllowedInTx).not.toHaveBeenCalled();
   });
+
+  describe("Surprise Set: one spin at a time", () => {
+    const surpriseVariant = () => {
+      const base = variantRow();
+      return {
+        ...base,
+        liveRoomItem: { ...base.liveRoomItem, surpriseSetItems: [{ name: "Chase", quantity: 3, msrpUsd: 100 }] },
+      };
+    };
+
+    const txWithOpenSpins = (openSpins: number) =>
+      makeTx({
+        liveItemVariant: {
+          findFirst: vi.fn().mockResolvedValue(surpriseVariant()),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValue({ quantityRemaining: 5 }),
+          update: vi.fn().mockResolvedValue(undefined),
+        },
+        liveItemVariantPurchase: {
+          count: vi.fn().mockResolvedValue(openSpins),
+          create: vi.fn().mockResolvedValue({ id: "purchase_1", totalUsd: 25 }),
+        },
+      });
+
+    it("makes the next buyer wait while the seller has not answered Stash / Pass / Trade", async () => {
+      const tx = txWithOpenSpins(1);
+      prismaMock.$transaction.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => fn(tx));
+      const res = await POST(postRequest({ quantity: 1 }), postParams());
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as { code?: string; error?: string };
+      expect(body.code).toBe("SURPRISE_SPIN_IN_PROGRESS");
+      expect(body.error).toMatch(/finishing the last spin/i);
+      // nothing was reserved or charged
+      expect(tx.liveItemVariant.updateMany).not.toHaveBeenCalled();
+      expect(tx.liveItemVariantPurchase.create).not.toHaveBeenCalled();
+    });
+
+    it("lets the next buyer in once every spin is answered", async () => {
+      const tx = txWithOpenSpins(0);
+      prismaMock.$transaction.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => fn(tx));
+      const res = await POST(postRequest({ quantity: 1 }), postParams());
+      expect(res.status).toBe(200);
+      expect(tx.liveItemVariantPurchase.create).toHaveBeenCalled();
+    });
+
+    it("does not apply to team breaks or other random reveals", async () => {
+      // default makeTx() has no purchase.count: it would throw if the gate ran for a non-Surprise item
+      const res = await POST(postRequest({ quantity: 1 }), postParams());
+      expect(res.status).toBe(200);
+    });
+  });
 });
