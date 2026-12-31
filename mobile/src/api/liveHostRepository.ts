@@ -1,3 +1,4 @@
+import { parseSurpriseDecisions, type HostSurpriseDecision } from '../lib/surpriseDecisions';
 import type { LiveRoomItemRow } from './liveRoomControlRepository';
 import type { LiveGiveawayRow } from './liveGiveawayRepository';
 import { apiFailureErrorMessage } from '../lib/betaApiResponse';
@@ -503,6 +504,8 @@ export type HostSellerShowSummary = {
   tierProgressPercent: number;
 };
 
+export type { HostSurpriseDecision };
+
 export type HostConsolePayload = {
   serverNowMs: number;
   syncScope?: 'lite' | 'full';
@@ -515,6 +518,8 @@ export type HostConsolePayload = {
   paymentFailures: HostPaymentFailureRow[];
   messages: HostConsoleMessage[];
   giveaways: LiveGiveawayRow[];
+  /** Spins waiting on Stash / Pass / Trade. null = the server did not send the field. */
+  surpriseDecisions: HostSurpriseDecision[] | null;
 };
 
 function parseSellerSummary(raw: unknown): HostSellerShowSummary | null {
@@ -593,6 +598,7 @@ async function fetchHostConsoleFromApi(
     sellerSummary?: unknown;
     sellerUnresolvedPaymentFailures?: unknown[];
     giveaways?: LiveGiveawayRow[];
+    surpriseDecisions?: unknown;
     error?: string;
     code?: string;
     detail?: string;
@@ -628,6 +634,7 @@ async function fetchHostConsoleFromApi(
     paymentFailures,
     messages,
     giveaways,
+    surpriseDecisions: parseSurpriseDecisions(j.surpriseDecisions),
   };
 }
 

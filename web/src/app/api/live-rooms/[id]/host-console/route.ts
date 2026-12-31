@@ -10,6 +10,7 @@ import { requireLiveRoomHostUser } from "@/lib/resolve-live-room-host-user";
 import { logLiveLoaderDebug, safeDecodeRouteSegment } from "@/lib/live-loader-debug";
 import { prisma } from "@/lib/prisma";
 import { fetchHostRecentSales } from "@/lib/live-room-recent-sales";
+import { listSurpriseDecisions } from "@/lib/surprise-set-host-tools";
 import { buildLiveShowFeeTierSnapshot } from "@/lib/platform-fee-policy";
 import { liveShowGmvForFeeTierReconstruction } from "@/lib/live-show-gmv";
 import { effectiveLiveRoomViewerCount } from "@/lib/live-room-viewer-count-freshness";
@@ -175,7 +176,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         select: { id: true, username: true, email: true },
       });
 
-    const [hits, buyerMatches, pickerMatches, recentSales, sellerUnresolvedPaymentFailures, giveaways, sellerSummary] =
+    const [hits, buyerMatches, pickerMatches, recentSales, sellerUnresolvedPaymentFailures, giveaways, sellerSummary, surpriseDecisions] =
       await Promise.all([
         lite
           ? Promise.resolve([])
@@ -204,6 +205,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         fetchLiveShowSellerSummary(liveRoomId).catch((e) => {
           console.error("[host-console] fetchLiveShowSellerSummary failed", { liveRoomId, e });
           return null as LiveShowSellerSummaryDTO | null;
+        }),
+        // Spins waiting on the seller's Stash / Pass / Trade answer. Sent on the light poll too, so the prompt appears in seconds.
+        listSurpriseDecisions(liveRoomId).catch((e) => {
+          console.error("[host-console] listSurpriseDecisions failed", { liveRoomId, e });
+          return [] as Awaited<ReturnType<typeof listSurpriseDecisions>>;
         }),
       ]);
 
@@ -359,6 +365,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       recentSales,
       sellerUnresolvedPaymentFailures,
       giveaways,
+      surpriseDecisions,
     });
   } catch (e) {
     console.error("[api GET /api/live-rooms/[id]/host-console] failed", { liveRoomId, raw: e });

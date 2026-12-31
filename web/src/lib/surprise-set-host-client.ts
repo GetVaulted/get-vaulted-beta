@@ -35,6 +35,31 @@ export function respinSurpriseUnit(roomId: string, purchaseId: string) {
   );
 }
 
+export function passSurpriseSpinClient(roomId: string, purchaseId: string) {
+  return call<{ label?: string; passedLabel?: string }>(
+    `${base(roomId)}/reveals/${encodeURIComponent(purchaseId)}/pass`,
+    { method: "POST", body: "{}" },
+    "Could not spin again.",
+  );
+}
+
+/** Keep the latest result, or pass `label` to keep an earlier result this spin landed on. */
+export function stashSurpriseSpinClient(roomId: string, purchaseId: string, label?: string | null) {
+  return call<{ label?: string }>(
+    `${base(roomId)}/reveals/${encodeURIComponent(purchaseId)}/stash`,
+    { method: "POST", body: JSON.stringify(label ? { label } : {}) },
+    "Could not stash that item.",
+  );
+}
+
+export function tradeSurpriseSpinClient(roomId: string, purchaseId: string, otherPurchaseId: string) {
+  return call<{ label?: string }>(
+    `${base(roomId)}/reveals/${encodeURIComponent(purchaseId)}/trade`,
+    { method: "POST", body: JSON.stringify({ otherPurchaseId }) },
+    "Could not trade.",
+  );
+}
+
 export function loadSurpriseSetForHost(roomId: string, itemId: string) {
   return call<{ set: SurpriseSetForHost }>(
     `${base(roomId)}/items/${encodeURIComponent(itemId)}/surprise-set`,

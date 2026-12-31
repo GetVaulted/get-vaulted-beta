@@ -42,6 +42,8 @@ import { LiveShowSalesTile } from "@/components/break-host/LiveShowSalesTile";
 import { HostAddSupplementalModal } from "@/components/break-host/HostAddSupplementalModal";
 import { HostShowNotesModal } from "@/components/break-host/HostShowNotesModal";
 import { HostOrdersModal } from "@/components/break-host/HostOrdersModal";
+import { HostSurpriseDecisionPrompt } from "@/components/break-host/HostSurpriseDecisionPrompt";
+import type { SurpriseDecisionDTO } from "@/lib/surprise-set-host-tools";
 import { HostMoveSoldSpotsModal } from "@/components/break-host/HostMoveSoldSpotsModal";
 import { HostEditBreakSpotsModal, variantItemForSpotEditor } from "@/components/break-host/HostEditBreakSpotsModal";
 import { HostEditSurpriseSetModal } from "@/components/break-host/HostEditSurpriseSetModal";
@@ -226,6 +228,8 @@ type HostPayload = {
   externalFulfillmentPaidCount?: number;
   variantExternalFulfillmentCount?: number;
   giveaways?: LiveGiveawayDTO[];
+  /** Surprise Set spins waiting on the seller's Stash / Pass / Trade answer (sent on every poll, light or full). */
+  surpriseDecisions?: SurpriseDecisionDTO[];
 };
 
 function fmtHostSpotUsd(n: number | null | undefined) {
@@ -3517,6 +3521,12 @@ export function BreakHostConsole({ roomId, roomType = "break" }: { roomId: strin
       ) : null}
 
       <HostOrdersModal open={ordersModalOpen} onClose={() => setOrdersModalOpen(false)} roomId={roomId} />
+
+      <HostSurpriseDecisionPrompt
+        liveRoomId={roomId}
+        decisions={data.surpriseDecisions ?? []}
+        onChanged={() => void load()}
+      />
 
       <HostMoveSoldSpotsModal
         open={moveSpotsOpen}

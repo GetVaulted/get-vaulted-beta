@@ -9,6 +9,7 @@ const variantFind = vi.fn();
 const variantFindFirst = vi.fn();
 const variantUpdate = vi.fn();
 const itemFind = vi.fn();
+const itemFindMany = vi.fn();
 const itemUpdate = vi.fn();
 const roomUpdate = vi.fn();
 const adjustmentCreate = vi.fn();
@@ -31,11 +32,12 @@ vi.mock("@/lib/prisma", () => ({
     liveItemVariantPurchase: {
       findUnique: (...a: unknown[]) => purchaseFind(...a),
       update: (...a: unknown[]) => purchaseUpdate(...a),
+      updateMany: (...a: unknown[]) => purchaseUpdateMany(...a),
       findMany: (...a: unknown[]) => purchaseFindMany(...a),
       count: (...a: unknown[]) => purchaseCount(...a),
     },
     liveItemVariant: { findUnique: (...a: unknown[]) => variantFind(...a), findFirst: (...a: unknown[]) => variantFindFirst(...a), update: (...a: unknown[]) => variantUpdate(...a) },
-    liveRoomItem: { findUnique: (...a: unknown[]) => itemFind(...a), update: (...a: unknown[]) => itemUpdate(...a) },
+    liveRoomItem: { findUnique: (...a: unknown[]) => itemFind(...a), findMany: (...a: unknown[]) => itemFindMany(...a), update: (...a: unknown[]) => itemUpdate(...a) },
     liveRoom: { update: (...a: unknown[]) => roomUpdate(...a) },
     surpriseSetAdjustment: { create: (...a: unknown[]) => adjustmentCreate(...a) },
     liveShippingSessionItem: { findUnique: (...a: unknown[]) => sessionItemFind(...a), update: (...a: unknown[]) => sessionItemUpdate(...a) },
@@ -61,11 +63,22 @@ vi.mock("@/services/shipping/surprise-set-shipping-weight", () => ({
 
 import {
   getSurpriseSetForHost,
+  listSurpriseDecisions,
+  passSurpriseSpin,
   respinSurpriseReveal,
+  stashSurpriseSpin,
+  tradeSurpriseSpin,
   SurpriseSetToolError,
   takeOutSurpriseReveal,
   updateSurpriseSetRemainingItems,
 } from "@/lib/surprise-set-host-tools";
+
+/** `count` is used for "buyers paying now" and for "spins waiting on Stash / Pass / Trade"; tell them apart by the filter. */
+function setCounts(paying: number, waiting = 0) {
+  purchaseCount.mockImplementation(async (a: { where?: { revealHeldLabels?: unknown } }) =>
+    a?.where?.revealHeldLabels ? waiting : paying,
+  );
+}
 
 const SET = [
   { name: "Chase", quantity: 3, msrpUsd: 100 },
@@ -90,7 +103,7 @@ const paid = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   [
     purchaseFind, purchaseUpdate, purchaseUpdateMany, purchaseFindMany, purchaseCount, variantFind, variantFindFirst,
-    variantUpdate, itemFind, itemUpdate, roomUpdate, adjustmentCreate, sessionItemFind, sessionItemUpdate, orderFind,
+    variantUpdate, itemFind, itemFindMany, itemUpdate, roomUpdate, adjustmentCreate, sessionItemFind, sessionItemUpdate, orderFind,
     packageCount, draw, poolCount, applyWeight, notify,
   ].forEach((m) => {
     m.mockReset();
@@ -99,6 +112,7 @@ beforeEach(() => {
   orderFind.mockResolvedValue({ shippoTransactionId: null, labelUrl: null, fulfillmentStatus: null });
   sessionItemFind.mockResolvedValue(null);
   purchaseFindMany.mockResolvedValue([]);
+  setCounts(0);
   purchaseUpdateMany.mockResolvedValue({ count: 1 });
   variantFind.mockResolvedValue({ quantityInitial: 7, quantityRemaining: 0, status: "sold_out", quantityRemaining0: 0 });
   adjustmentCreate.mockResolvedValue({});
@@ -204,7 +218,7 @@ describe("updateSurpriseSetRemainingItems", () => {
   beforeEach(() => {
     variantFindFirst.mockResolvedValue({ id: "var", priceUsd: 8, quantityInitial: 7, quantityRemaining: 5, status: "available" });
     purchaseFindMany.mockResolvedValue([{ revealedLabel: "Chase (1 of 3)" }, { revealedLabel: "Pack (2 of 4)" }]);
-    purchaseCount.mockResolvedValue(0);
+    setCounts(0);
   });
 
   it("saves new quantities, keeping drawn labels, and resets the stock to what is really left", async () => {
@@ -231,7 +245,7 @@ describe("updateSurpriseSetRemainingItems", () => {
         rawItems: [{ name: "Chase", quantity: 3, msrpUsd: 100 }, { name: "Pack", quantity: 1, msrpUsd: 8 }],
       }),
     ).rejects.toMatchObject({ code: "INVALID_ITEMS" });
-    purchaseCount.mockResolvedValue(3);
+    setCounts(3);
     await expect(
       updateSurpriseSetRemainingItems({
         liveRoomId: "room", liveRoomItemId: "item", actorUserId: "host",
@@ -246,7 +260,7 @@ describe("getSurpriseSetForHost", () => {
   it("returns the full set with how many of each item were drawn, and never leaves the host", async () => {
     variantFindFirst.mockResolvedValue({ priceUsd: 8 });
     purchaseFindMany.mockResolvedValue([{ revealedLabel: "Chase (1 of 3)" }, { revealedLabel: "Pack (2 of 4)" }, { revealedLabel: "Pack (3 of 4)" }]);
-    purchaseCount.mockResolvedValue(1);
+    setCounts(1);
     const set = await getSurpriseSetForHost({ liveRoomId: "room", liveRoomItemId: "item" });
     expect(set).toMatchObject({ unitPriceUsd: 8, totalUnits: 7, drawnUnits: 3, payingNow: 1 });
     expect(set.items).toEqual([
@@ -258,5 +272,228 @@ describe("getSurpriseSetForHost", () => {
   it("is refused for another show's item", async () => {
     itemFind.mockResolvedValue({ id: "item", liveRoomId: "other", title: "x", surpriseSetItems: SET });
     await expect(getSurpriseSetForHost({ liveRoomId: "room", liveRoomItemId: "item" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("the Stash / Pass / Trade prompt", () => {
+  const open = (over: Record<string, unknown> = {}) => paid({ revealDecidedAt: null, revealHeldLabels: [], ...over });
+  const decided = (over: Record<string, unknown> = {}) => paid({ revealDecidedAt: new Date(), revealHeldLabels: [], ...over });
+
+  describe("stashSurpriseSpin", () => {
+    it("keeps the latest result and closes the prompt", async () => {
+      purchaseFind.mockResolvedValue(open());
+      const r = await stashSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" });
+      expect(r).toMatchObject({ label: "Chase (2 of 3)", returnedLabels: [] });
+      expect(purchaseUpdateMany).toHaveBeenCalledWith({
+        where: { id: "p1", revealedLabel: "Chase (2 of 3)", revealDecidedAt: null },
+        data: expect.objectContaining({ revealedLabel: "Chase (2 of 3)", revealHeldLabels: [], revealDecidedAt: expect.any(Date) }),
+      });
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("can go back to a result the spin landed on earlier and sends the rest back to the set", async () => {
+      purchaseFind.mockResolvedValue(open({ revealedLabel: "Pack (1 of 4)", revealHeldLabels: ["Chase (2 of 3)"] }));
+      const r = await stashSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host", label: "chase (2 of 3)" });
+      expect(r).toMatchObject({ label: "Chase (2 of 3)", returnedLabels: ["Pack (1 of 4)"] });
+      expect(purchaseUpdateMany.mock.calls[0]![0].data).toMatchObject({ revealedLabel: "Chase (2 of 3)", revealHeldLabels: [] });
+      expect(applyWeight).toHaveBeenCalledWith(expect.objectContaining({ revealedLabel: "Chase (2 of 3)" }));
+      expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", body: expect.stringContaining("Chase") }));
+    });
+
+    it("only keeps a result this spin actually landed on, and only while the prompt is open", async () => {
+      purchaseFind.mockResolvedValue(open());
+      await expect(stashSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host", label: "Pack (4 of 4)" })).rejects.toMatchObject({ code: "NOT_HELD" });
+      purchaseFind.mockResolvedValue(decided());
+      await expect(stashSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "NOT_PENDING" });
+      purchaseFind.mockResolvedValue(open());
+      purchaseUpdateMany.mockResolvedValue({ count: 0 });
+      await expect(stashSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "NOT_PENDING" });
+    });
+
+    it("will not switch to a different result once a label exists", async () => {
+      purchaseFind.mockResolvedValue(open({ revealedLabel: "Pack (1 of 4)", revealHeldLabels: ["Chase (2 of 3)"] }));
+      orderFind.mockResolvedValue({ shippoTransactionId: "usps:9400", labelUrl: "https://x/label", fulfillmentStatus: "label_created" });
+      await expect(stashSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host", label: "Chase (2 of 3)" })).rejects.toMatchObject({ code: "LABEL_EXISTS" });
+      expect(purchaseUpdateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("passSurpriseSpin", () => {
+    it("holds the result aside (not back in the pool) and draws a new one", async () => {
+      purchaseFind.mockResolvedValue(open());
+      poolCount.mockResolvedValue(5);
+      draw.mockResolvedValue({ label: "Pack (1 of 4)", abbr: "PK" });
+      const r = await passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" });
+      expect(r).toMatchObject({ passedLabel: "Chase (2 of 3)", label: "Pack (1 of 4)", heldLabels: ["Chase (2 of 3)"] });
+      expect(purchaseUpdateMany).toHaveBeenCalledWith({
+        where: { id: "p1", revealedLabel: "Chase (2 of 3)", revealDecidedAt: null },
+        data: { revealedLabel: null, revealedAbbr: null, revealHeldLabels: ["Chase (2 of 3)"] },
+      });
+      expect(draw).toHaveBeenCalledWith(expect.objectContaining({ purchaseId: "p1", respinNumber: 1 }));
+      expect(purchaseUpdate).toHaveBeenCalledWith({ where: { id: "p1" }, data: { revealRespinCount: 1 } });
+      expect(variantUpdate).not.toHaveBeenCalled();
+    });
+
+    it("keeps every earlier result when the seller passes again", async () => {
+      purchaseFind.mockResolvedValue(open({ revealedLabel: "Pack (1 of 4)", revealHeldLabels: ["Chase (2 of 3)"], revealRespinCount: 1 }));
+      poolCount.mockResolvedValue(4);
+      draw.mockResolvedValue({ label: "Pack (2 of 4)", abbr: "PK" });
+      await passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" });
+      expect(purchaseUpdateMany.mock.calls[0]![0].data.revealHeldLabels).toEqual(["Chase (2 of 3)", "Pack (1 of 4)"]);
+      expect(draw).toHaveBeenCalledWith(expect.objectContaining({ respinNumber: 2 }));
+    });
+
+    it("says so when no other unit is left, and puts the result back if the draw fails", async () => {
+      purchaseFind.mockResolvedValue(open());
+      poolCount.mockResolvedValue(0);
+      await expect(passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "POOL_EMPTY" });
+      expect(purchaseUpdateMany).not.toHaveBeenCalled();
+
+      poolCount.mockResolvedValue(2);
+      draw.mockResolvedValue(null);
+      await expect(passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "DRAW_FAILED" });
+      expect(purchaseUpdateMany).toHaveBeenLastCalledWith({
+        where: { id: "p1" },
+        data: expect.objectContaining({ revealedLabel: "Chase (2 of 3)", revealHeldLabels: [] }),
+      });
+    });
+
+    it("caps how many results one spin can pile up", async () => {
+      const heldNine = Array.from({ length: 9 }, (_, i) => `Pack (${i + 1} of 4)`);
+      purchaseFind.mockResolvedValue(open({ revealHeldLabels: heldNine }));
+      await expect(passSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "TOO_MANY_SPINS" });
+    });
+  });
+
+  describe("tradeSurpriseSpin", () => {
+    const other = (over: Record<string, unknown> = {}) =>
+      decided({ id: "p0", revealedLabel: "Pack (3 of 4)", fulfillmentOrderId: "o0", ...over });
+
+    beforeEach(() => {
+      purchaseFind.mockImplementation(async ({ where }: { where: { id: string } }) =>
+        where.id === "p1" ? open({ revealHeldLabels: ["Pack (1 of 4)"] }) : other(),
+      );
+      poolCount.mockResolvedValue(3);
+      draw.mockResolvedValue({ label: "Chase (1 of 3)", abbr: "CH" });
+      variantFind.mockResolvedValue({ quantityInitial: 7, quantityRemaining: 1, status: "available" });
+    });
+
+    it("hands back the waiting result plus one stashed item for one new spin", async () => {
+      const r = await tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p0", actorUserId: "host" });
+      expect(r).toMatchObject({ label: "Chase (1 of 3)", handedBack: ["Chase (2 of 3)", "Pack (1 of 4)", "Pack (3 of 4)"] });
+      // the stashed spin ends up empty (like a take out) and its unit is open again
+      expect(purchaseUpdateMany).toHaveBeenCalledWith({
+        where: { id: "p0", revealedLabel: "Pack (3 of 4)" },
+        data: expect.objectContaining({ revealedLabel: null, revealReturnedLabel: "Pack (3 of 4)" }),
+      });
+      expect(variantUpdate).toHaveBeenCalledWith({ where: { id: "var" }, data: { quantityRemaining: 2, status: "available" } });
+      // the waiting spin is cleared, then redrawn without landing on either item it just gave back
+      expect(purchaseUpdateMany).toHaveBeenCalledWith({
+        where: { id: "p1", revealedLabel: "Chase (2 of 3)", revealDecidedAt: null },
+        data: { revealedLabel: null, revealedAbbr: null, revealHeldLabels: [] },
+      });
+      expect(draw).toHaveBeenCalledWith(
+        expect.objectContaining({ purchaseId: "p1", excludeLabels: ["Chase (2 of 3)", "Pack (1 of 4)", "Pack (3 of 4)"] }),
+      );
+      expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", body: expect.stringContaining("new result") }));
+    });
+
+    it("only trades items this buyer already stashed from this same set", async () => {
+      purchaseFind.mockImplementation(async ({ where }: { where: { id: string } }) =>
+        where.id === "p1" ? open() : other({ buyerId: "someone-else" }),
+      );
+      await expect(tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p0", actorUserId: "host" })).rejects.toMatchObject({ code: "BAD_TRADE" });
+      purchaseFind.mockImplementation(async ({ where }: { where: { id: string } }) =>
+        where.id === "p1" ? open() : other({ liveRoomItemId: "another-item" }),
+      );
+      await expect(tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p0", actorUserId: "host" })).rejects.toMatchObject({ code: "BAD_TRADE" });
+      purchaseFind.mockImplementation(async ({ where }: { where: { id: string } }) =>
+        where.id === "p1" ? open() : other({ revealDecidedAt: null }),
+      );
+      await expect(tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p0", actorUserId: "host" })).rejects.toMatchObject({ code: "BAD_TRADE" });
+      await expect(tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "BAD_TRADE" });
+      expect(draw).not.toHaveBeenCalled();
+    });
+
+    it("is refused once either order has a label, or when no other unit is left", async () => {
+      orderFind.mockResolvedValue({ shippoTransactionId: "usps:1", labelUrl: "https://x", fulfillmentStatus: "label_created" });
+      await expect(tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p0", actorUserId: "host" })).rejects.toMatchObject({ code: "LABEL_EXISTS" });
+      orderFind.mockResolvedValue({ shippoTransactionId: null, labelUrl: null, fulfillmentStatus: null });
+      poolCount.mockResolvedValue(0);
+      await expect(tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p0", actorUserId: "host" })).rejects.toMatchObject({ code: "POOL_EMPTY" });
+      expect(purchaseUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it("puts everything back as it was if the new draw fails", async () => {
+      draw.mockResolvedValue(null);
+      await expect(tradeSurpriseSpin({ liveRoomId: "room", purchaseId: "p1", otherPurchaseId: "p0", actorUserId: "host" })).rejects.toMatchObject({ code: "DRAW_FAILED" });
+      expect(purchaseUpdateMany).toHaveBeenCalledWith({
+        where: { id: "p0" },
+        data: expect.objectContaining({ revealedLabel: "Pack (3 of 4)", revealReturnedAt: null }),
+      });
+      expect(purchaseUpdateMany).toHaveBeenCalledWith({
+        where: { id: "p1" },
+        data: expect.objectContaining({ revealedLabel: "Chase (2 of 3)", revealHeldLabels: ["Pack (1 of 4)"] }),
+      });
+    });
+  });
+
+  describe("the older tools wait for the prompt", () => {
+    it("take out and spin again are refused while the prompt is open", async () => {
+      purchaseFind.mockResolvedValue(open());
+      await expect(takeOutSurpriseReveal({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "PENDING_DECISION" });
+      await expect(respinSurpriseReveal({ liveRoomId: "room", purchaseId: "p1", actorUserId: "host" })).rejects.toMatchObject({ code: "PENDING_DECISION" });
+    });
+
+    it("editing the set is refused while a spin holds results aside", async () => {
+      variantFindFirst.mockResolvedValue({ id: "var", priceUsd: 8, quantityInitial: 7, quantityRemaining: 5, status: "available" });
+      setCounts(0, 1);
+      await expect(
+        updateSurpriseSetRemainingItems({
+          liveRoomId: "room", liveRoomItemId: "item", actorUserId: "host",
+          rawItems: [{ name: "Chase", quantity: 3, msrpUsd: 100 }, { name: "Pack", quantity: 4, msrpUsd: 8 }],
+        }),
+      ).rejects.toMatchObject({ code: "DECISIONS_OPEN" });
+    });
+  });
+
+  describe("listSurpriseDecisions", () => {
+    it("lists open spins with earlier results and what the buyer can trade", async () => {
+      itemFindMany.mockResolvedValue([
+        { id: "item", title: "Surprise set", surpriseSetItems: SET },
+        { id: "team", title: "Team break", surpriseSetItems: null },
+      ]);
+      purchaseFindMany
+        .mockResolvedValueOnce([
+          { id: "p1", liveRoomItemId: "item", buyerId: "b1", revealedLabel: "Pack (1 of 4)", revealHeldLabels: ["Chase (2 of 3)"], buyer: { username: "kim" } },
+        ])
+        .mockResolvedValueOnce([
+          { id: "p0", liveRoomItemId: "item", buyerId: "b1", revealedLabel: "Pack (3 of 4)" },
+          { id: "px", liveRoomItemId: "item", buyerId: "b2", revealedLabel: "Pack (2 of 4)" },
+        ]);
+      const list = await listSurpriseDecisions("room");
+      expect(list).toEqual([
+        {
+          purchaseId: "p1",
+          liveRoomItemId: "item",
+          itemTitle: "Surprise set",
+          buyerUsername: "kim",
+          current: { label: "Pack (1 of 4)", name: "Pack" },
+          earlier: [{ label: "Chase (2 of 3)", name: "Chase" }],
+          tradeOptions: [{ purchaseId: "p0", label: "Pack (3 of 4)", name: "Pack" }],
+        },
+      ]);
+      expect(purchaseFindMany.mock.calls[0]![0].where).toMatchObject({ revealDecidedAt: null, paymentStatus: "paid", liveRoomItemId: { in: ["item"] } });
+    });
+
+    it("does no more work when the show has no Surprise Set or nothing is waiting", async () => {
+      itemFindMany.mockResolvedValue([{ id: "team", title: "Team break", surpriseSetItems: null }]);
+      expect(await listSurpriseDecisions("room")).toEqual([]);
+      expect(purchaseFindMany).not.toHaveBeenCalled();
+      itemFindMany.mockResolvedValue([{ id: "item", title: "Surprise set", surpriseSetItems: SET }]);
+      purchaseFindMany.mockResolvedValue([]);
+      expect(await listSurpriseDecisions("room")).toEqual([]);
+      expect(purchaseFindMany).toHaveBeenCalledTimes(1);
+    });
   });
 });

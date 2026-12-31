@@ -40,6 +40,8 @@ export type HostRecentSaleRowDTO = {
     returned: boolean;
     canTakeOut: boolean;
     canRespin: boolean;
+    /** True while the seller has not answered Stash / Pass / Trade for this spin (the prompt handles it). */
+    decisionOpen?: boolean;
   } | null;
 };
 
@@ -167,6 +169,7 @@ type VariantPurchaseWithBuyer = {
   createdAt: Date;
   revealedLabel: string | null;
   revealReturnedAt?: Date | null;
+  revealDecidedAt?: Date | null;
   liveRoomItemId?: string;
   fulfillmentOrderId: string | null;
   settlementChannel: string | null;
@@ -196,8 +199,11 @@ function mapVariantPurchase(
   let label = statusLabel;
   const returned = vp.paymentStatus === "paid" && !vp.revealedLabel && vp.revealReturnedAt != null;
   const isSurpriseSpin = vp.paymentStatus === "paid" && vp.liveRoomItemId != null && surpriseItemIds.has(vp.liveRoomItemId);
+  const decisionOpen = isSurpriseSpin && vp.revealDecidedAt === null && Boolean(vp.revealedLabel);
   if (returned) {
     label = "Taken out";
+  } else if (decisionOpen) {
+    label = "Stash / Pass / Trade";
   } else if (vp.paymentStatus === "paid" && vp.revealedLabel) {
     label = "Revealed";
   } else if (vp.paymentStatus === "pending_payment") {
@@ -226,8 +232,9 @@ function mapVariantPurchase(
           liveRoomItemId: vp.liveRoomItemId!,
           unitLabel: vp.revealedLabel?.trim() || null,
           returned,
-          canTakeOut: Boolean(vp.revealedLabel),
-          canRespin: Boolean(vp.revealedLabel) || returned,
+          canTakeOut: Boolean(vp.revealedLabel) && !decisionOpen,
+          canRespin: (Boolean(vp.revealedLabel) && !decisionOpen) || returned,
+          decisionOpen,
         }
       : null,
   };

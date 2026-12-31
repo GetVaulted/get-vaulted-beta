@@ -18,7 +18,7 @@ import {
   validateSurpriseSetItems,
   SURPRISE_SET_MAX_UNITS,
 } from "../../../shared/surprise-set";
-import { normalizeCustomRandomPoolLabels } from "../../../shared/live-player-spot-list";
+import { normalizeCustomRandomPoolLabels, playerSpotReelAbbr } from "../../../shared/live-player-spot-list";
 
 /**
  * Seller tools for a live Surprise Set. The purchase (and the buyer's payment) is never touched: only
@@ -27,6 +27,7 @@ import { normalizeCustomRandomPoolLabels } from "../../../shared/live-player-spo
  * - takeOut: trade-in shows ("spin 3, keep 1"). The drawn unit goes back in the pool and off the
  *   buyer's order. No refund — the spin was paid for.
  * - respin: draw again for the same paid spin, same price. Works on a revealed spin or one that was taken out.
+ * - pass / stash / trade: the prompt the seller answers after every spin (see below).
  * - updateRemainingItems: change what is still in the set; units already drawn can never change.
  *
  * Each one is refused once a shipping label exists for the buyer's order, so the wrong item or
@@ -44,7 +45,13 @@ export class SurpriseSetToolError extends Error {
       | "LABEL_EXISTS"
       | "POOL_EMPTY"
       | "INVALID_ITEMS"
-      | "DRAW_FAILED",
+      | "DRAW_FAILED"
+      | "PENDING_DECISION"
+      | "NOT_PENDING"
+      | "NOT_HELD"
+      | "BAD_TRADE"
+      | "TOO_MANY_SPINS"
+      | "DECISIONS_OPEN",
     message: string,
     public readonly status: number,
   ) {
@@ -65,9 +72,22 @@ type PurchaseRow = {
   revealedLabel: string | null;
   revealReturnedAt: Date | null;
   revealRespinCount: number;
+  /** null while the Stash / Pass / Trade prompt for this spin is still open. */
+  revealDecidedAt?: Date | null;
+  revealHeldLabels?: string[];
   fulfillmentOrderId: string | null;
   buyer: { username: string } | null;
 };
+
+/** The seller has not answered the Stash / Pass / Trade prompt for this spin yet. */
+function isDecisionOpen(p: Pick<PurchaseRow, "revealDecidedAt" | "revealedLabel">): boolean {
+  return p.revealDecidedAt === null && Boolean(p.revealedLabel);
+}
+
+const PENDING_MESSAGE = "Answer the Stash / Pass / Trade prompt for this spin first.";
+
+/** The most results one buyer's spin can land on before the seller has to pick ("spin 2, keep 1"). */
+export const SURPRISE_MAX_SPINS_PER_PURCHASE = 10;
 
 async function loadPurchase(purchaseId: string, liveRoomId: string): Promise<PurchaseRow> {
   const p = await prisma.liveItemVariantPurchase.findUnique({
@@ -82,6 +102,8 @@ async function loadPurchase(purchaseId: string, liveRoomId: string): Promise<Pur
       revealedLabel: true,
       revealReturnedAt: true,
       revealRespinCount: true,
+      revealDecidedAt: true,
+      revealHeldLabels: true,
       fulfillmentOrderId: true,
       buyer: { select: { username: true } },
     },
@@ -181,7 +203,7 @@ async function audit(data: {
   liveRoomId: string;
   liveRoomItemId: string;
   purchaseId?: string | null;
-  kind: "take_out" | "respin" | "edit_items";
+  kind: "take_out" | "respin" | "edit_items" | "pass" | "stash" | "trade";
   previousLabel?: string | null;
   newLabel?: string | null;
   actorUserId: string;
@@ -200,6 +222,7 @@ async function audit(data: {
 export async function takeOutSurpriseReveal(args: { liveRoomId: string; purchaseId: string; actorUserId: string }) {
   const p = await loadPurchase(args.purchaseId, args.liveRoomId);
   await loadSurpriseItem(p.liveRoomItemId);
+  if (isDecisionOpen(p)) throw new SurpriseSetToolError("PENDING_DECISION", PENDING_MESSAGE, 409);
   if (!p.revealedLabel) {
     throw new SurpriseSetToolError(
       p.revealReturnedAt ? "ALREADY_RETURNED" : "NOT_REVEALED",
@@ -255,6 +278,7 @@ export async function takeOutSurpriseReveal(args: { liveRoomId: string; purchase
 export async function respinSurpriseReveal(args: { liveRoomId: string; purchaseId: string; actorUserId: string }) {
   const p = await loadPurchase(args.purchaseId, args.liveRoomId);
   const item = await loadSurpriseItem(p.liveRoomItemId);
+  if (isDecisionOpen(p)) throw new SurpriseSetToolError("PENDING_DECISION", PENDING_MESSAGE, 409);
   if (!p.revealedLabel && !p.revealReturnedAt) {
     throw new SurpriseSetToolError("NOT_REVEALED", "This spin has no result yet.", 409);
   }
@@ -325,6 +349,353 @@ export async function respinSurpriseReveal(args: { liveRoomId: string; purchaseI
   return { purchaseId: p.id, previousLabel: previous, label: drawn.label };
 }
 
+/** The spin must still be waiting on the seller's Stash / Pass / Trade answer. */
+function requireOpenDecision(p: PurchaseRow): string {
+  if (p.revealDecidedAt !== null && p.revealDecidedAt !== undefined) {
+    throw new SurpriseSetToolError("NOT_PENDING", "This spin was already answered.", 409);
+  }
+  if (!p.revealedLabel) throw new SurpriseSetToolError("NOT_REVEALED", "This spin has no result yet.", 409);
+  return p.revealedLabel;
+}
+
+/**
+ * PASS — spin again for the same paid spin. The result the buyer landed on is held aside (not back in the
+ * pool) so the seller can still choose it later: spin 2 or 3 times, then stash whichever the buyer picks.
+ */
+export async function passSurpriseSpin(args: { liveRoomId: string; purchaseId: string; actorUserId: string }) {
+  const p = await loadPurchase(args.purchaseId, args.liveRoomId);
+  const item = await loadSurpriseItem(p.liveRoomItemId);
+  const current = requireOpenDecision(p);
+  if (await surpriseOrderHasShippingLabel(p.fulfillmentOrderId)) {
+    throw new SurpriseSetToolError("LABEL_EXISTS", LABEL_EXISTS_MESSAGE, 409);
+  }
+  const held = p.revealHeldLabels ?? [];
+  if (held.length + 1 >= SURPRISE_MAX_SPINS_PER_PURCHASE) {
+    throw new SurpriseSetToolError(
+      "TOO_MANY_SPINS",
+      `This spin has already landed on ${held.length + 1} results. Pick one to stash.`,
+      409,
+    );
+  }
+  const free = await remainingRandomPoolCount({ liveRoomItemId: p.liveRoomItemId, salesFormat: item.salesFormat });
+  if (free <= 0) throw new SurpriseSetToolError("POOL_EMPTY", "There are no other units left in this set to spin.", 409);
+
+  const moved = await prisma.liveItemVariantPurchase.updateMany({
+    where: { id: p.id, revealedLabel: current, revealDecidedAt: null },
+    data: { revealedLabel: null, revealedAbbr: null, revealHeldLabels: [...held, current] },
+  });
+  if (moved.count === 0) throw new SurpriseSetToolError("NOT_PENDING", "This spin was already answered.", 409);
+
+  const respinNumber = p.revealRespinCount + 1;
+  const drawn = await executeRandomVariantRevealOnPurchase({
+    purchaseId: p.id,
+    liveRoomId: p.liveRoomId,
+    liveRoomItemId: p.liveRoomItemId,
+    buyerUsername: p.buyer?.username ?? "",
+    itemTitle: item.title,
+    salesFormat: item.salesFormat,
+    respinNumber,
+  });
+  if (!drawn) {
+    await prisma.liveItemVariantPurchase.updateMany({
+      where: { id: p.id },
+      data: { revealedLabel: current, revealedAbbr: playerSpotReelAbbr(current), revealHeldLabels: held },
+    });
+    throw new SurpriseSetToolError("DRAW_FAILED", "Could not draw a unit right now. Try again.", 409);
+  }
+  await prisma.liveItemVariantPurchase.update({ where: { id: p.id }, data: { revealRespinCount: respinNumber } });
+
+  await audit({
+    liveRoomId: p.liveRoomId,
+    liveRoomItemId: p.liveRoomItemId,
+    purchaseId: p.id,
+    kind: "pass",
+    previousLabel: current,
+    newLabel: drawn.label,
+    actorUserId: args.actorUserId,
+    detail: { held: [...held, current], respinNumber },
+  });
+  await applySurpriseSetRevealWeightToShipping({
+    fulfillmentOrderId: p.fulfillmentOrderId,
+    liveRoomItemId: p.liveRoomItemId,
+    revealedLabel: drawn.label,
+  });
+  await bumpVersions(p.liveRoomId, p.liveRoomItemId);
+  console.info("[surprise-set tools] pass", { purchaseId: p.id, passed: current, next: drawn.label });
+  return { purchaseId: p.id, passedLabel: current, label: drawn.label, heldLabels: [...held, current] };
+}
+
+/**
+ * STASH — the seller keeps a result for the buyer and the prompt closes. Without a `label` it keeps the
+ * latest result; with one it keeps any result this spin landed on ("go back to one it landed on"). Every
+ * other result goes back in the pool.
+ */
+export async function stashSurpriseSpin(args: {
+  liveRoomId: string;
+  purchaseId: string;
+  actorUserId: string;
+  label?: string | null;
+}) {
+  const p = await loadPurchase(args.purchaseId, args.liveRoomId);
+  await loadSurpriseItem(p.liveRoomItemId);
+  const current = requireOpenDecision(p);
+  const held = p.revealHeldLabels ?? [];
+  const wanted = args.label?.trim();
+  let chosen = current;
+  if (wanted) {
+    const match = [current, ...held].find((l) => l.trim().toLowerCase() === wanted.toLowerCase());
+    if (!match) throw new SurpriseSetToolError("NOT_HELD", "That result is not one of this spin's results.", 409);
+    chosen = match;
+  }
+  const switching = chosen !== current;
+  if (switching && (await surpriseOrderHasShippingLabel(p.fulfillmentOrderId))) {
+    throw new SurpriseSetToolError("LABEL_EXISTS", LABEL_EXISTS_MESSAGE, 409);
+  }
+  const done = await prisma.liveItemVariantPurchase.updateMany({
+    where: { id: p.id, revealedLabel: current, revealDecidedAt: null },
+    data: {
+      revealedLabel: chosen,
+      revealedAbbr: playerSpotReelAbbr(chosen),
+      revealHeldLabels: [],
+      revealDecidedAt: new Date(),
+    },
+  });
+  if (done.count === 0) throw new SurpriseSetToolError("NOT_PENDING", "This spin was already answered.", 409);
+
+  const returned = [current, ...held].filter((l) => l !== chosen);
+  await audit({
+    liveRoomId: p.liveRoomId,
+    liveRoomItemId: p.liveRoomItemId,
+    purchaseId: p.id,
+    kind: "stash",
+    previousLabel: current,
+    newLabel: chosen,
+    actorUserId: args.actorUserId,
+    detail: { returned },
+  });
+  if (switching) {
+    await applySurpriseSetRevealWeightToShipping({
+      fulfillmentOrderId: p.fulfillmentOrderId,
+      liveRoomItemId: p.liveRoomItemId,
+      revealedLabel: chosen,
+    });
+  }
+  await bumpVersions(p.liveRoomId, p.liveRoomItemId);
+  if (switching) {
+    await notifyBuyerOfChange(
+      p,
+      "The seller picked your item",
+      `You are keeping “${surpriseSetItemNameFromLabel(chosen)}”. The other result${returned.length === 1 ? "" : "s"} went back in the Surprise Set.`,
+    );
+  }
+  console.info("[surprise-set tools] stash", { purchaseId: p.id, chosen, returned });
+  return { purchaseId: p.id, label: chosen, returnedLabels: returned };
+}
+
+/**
+ * TRADE — 2 for 1. The spin that is waiting plus one item the buyer already stashed from this set both go
+ * back in the pool, and the waiting spin draws one new item at no charge. The buyer's other spin stays paid
+ * but ends up with nothing (like a take out).
+ */
+export async function tradeSurpriseSpin(args: {
+  liveRoomId: string;
+  purchaseId: string;
+  otherPurchaseId: string;
+  actorUserId: string;
+}) {
+  if (args.otherPurchaseId === args.purchaseId) {
+    throw new SurpriseSetToolError("BAD_TRADE", "Pick a different stashed item to trade.", 400);
+  }
+  const p = await loadPurchase(args.purchaseId, args.liveRoomId);
+  const item = await loadSurpriseItem(p.liveRoomItemId);
+  const current = requireOpenDecision(p);
+  const other = await loadPurchase(args.otherPurchaseId, args.liveRoomId);
+  if (
+    other.buyerId !== p.buyerId ||
+    other.liveRoomItemId !== p.liveRoomItemId ||
+    !other.revealedLabel ||
+    other.revealDecidedAt === null ||
+    other.revealDecidedAt === undefined
+  ) {
+    throw new SurpriseSetToolError("BAD_TRADE", "That item is not one this buyer has stashed from this set.", 409);
+  }
+  const otherLabel = other.revealedLabel;
+  for (const orderId of new Set([p.fulfillmentOrderId, other.fulfillmentOrderId])) {
+    if (await surpriseOrderHasShippingLabel(orderId)) {
+      throw new SurpriseSetToolError("LABEL_EXISTS", LABEL_EXISTS_MESSAGE, 409);
+    }
+  }
+  const held = p.revealHeldLabels ?? [];
+  const free = await remainingRandomPoolCount({ liveRoomItemId: p.liveRoomItemId, salesFormat: item.salesFormat });
+  if (free <= 0) throw new SurpriseSetToolError("POOL_EMPTY", "There are no other units left in this set to spin.", 409);
+
+  await prisma.$transaction(async (tx) => {
+    const gaveUp = await tx.liveItemVariantPurchase.updateMany({
+      where: { id: other.id, revealedLabel: otherLabel },
+      data: { revealedLabel: null, revealedAbbr: null, revealReturnedAt: new Date(), revealReturnedLabel: otherLabel },
+    });
+    if (gaveUp.count === 0) throw new SurpriseSetToolError("BAD_TRADE", "That item was already changed.", 409);
+    const cleared = await tx.liveItemVariantPurchase.updateMany({
+      where: { id: p.id, revealedLabel: current, revealDecidedAt: null },
+      data: { revealedLabel: null, revealedAbbr: null, revealHeldLabels: [] },
+    });
+    if (cleared.count === 0) throw new SurpriseSetToolError("NOT_PENDING", "This spin was already answered.", 409);
+    const v = await tx.liveItemVariant.findUnique({
+      where: { id: other.variantId },
+      select: { quantityInitial: true, quantityRemaining: true, status: true },
+    });
+    if (v) {
+      const next = Math.min(v.quantityInitial, v.quantityRemaining + 1);
+      await tx.liveItemVariant.update({
+        where: { id: other.variantId },
+        data: { quantityRemaining: next, status: v.status === "sold_out" && next > 0 ? "available" : v.status },
+      });
+    }
+  });
+
+  const respinNumber = p.revealRespinCount + 1;
+  const handedBack = [current, ...held, otherLabel];
+  const drawn = await executeRandomVariantRevealOnPurchase({
+    purchaseId: p.id,
+    liveRoomId: p.liveRoomId,
+    liveRoomItemId: p.liveRoomItemId,
+    buyerUsername: p.buyer?.username ?? "",
+    itemTitle: item.title,
+    salesFormat: item.salesFormat,
+    respinNumber,
+    excludeLabels: handedBack,
+  });
+  if (!drawn) {
+    // Put everything back exactly as it was so the buyer is never left with less than they started with.
+    await prisma.$transaction(async (tx) => {
+      await tx.liveItemVariantPurchase.updateMany({
+        where: { id: other.id },
+        data: {
+          revealedLabel: otherLabel,
+          revealedAbbr: playerSpotReelAbbr(otherLabel),
+          revealReturnedAt: null,
+          revealReturnedLabel: null,
+        },
+      });
+      await tx.liveItemVariantPurchase.updateMany({
+        where: { id: p.id },
+        data: { revealedLabel: current, revealedAbbr: playerSpotReelAbbr(current), revealHeldLabels: held },
+      });
+      const v = await tx.liveItemVariant.findUnique({
+        where: { id: other.variantId },
+        select: { quantityInitial: true, quantityRemaining: true, status: true },
+      });
+      if (v) {
+        await tx.liveItemVariant.update({
+          where: { id: other.variantId },
+          data: { quantityRemaining: Math.max(0, v.quantityRemaining - 1) },
+        });
+      }
+    });
+    throw new SurpriseSetToolError("DRAW_FAILED", "Could not draw a unit right now. Nothing was changed. Try again.", 409);
+  }
+  await prisma.liveItemVariantPurchase.update({ where: { id: p.id }, data: { revealRespinCount: respinNumber } });
+
+  await audit({
+    liveRoomId: p.liveRoomId,
+    liveRoomItemId: p.liveRoomItemId,
+    purchaseId: p.id,
+    kind: "trade",
+    previousLabel: current,
+    newLabel: drawn.label,
+    actorUserId: args.actorUserId,
+    detail: { otherPurchaseId: other.id, otherLabel, held, respinNumber },
+  });
+  await reapplyOrderWeight(other.fulfillmentOrderId, other.liveRoomItemId);
+  await applySurpriseSetRevealWeightToShipping({
+    fulfillmentOrderId: p.fulfillmentOrderId,
+    liveRoomItemId: p.liveRoomItemId,
+    revealedLabel: drawn.label,
+  });
+  await bumpVersions(p.liveRoomId, p.liveRoomItemId);
+  await notifyBuyerOfChange(
+    p,
+    "You traded 2 items for a new spin",
+    `“${surpriseSetItemNameFromLabel(current)}” and “${surpriseSetItemNameFromLabel(otherLabel)}” went back in the Surprise Set. Your new result is “${surpriseSetItemNameFromLabel(drawn.label)}”.`,
+  );
+  console.info("[surprise-set tools] trade", { purchaseId: p.id, otherPurchaseId: other.id, current, otherLabel, next: drawn.label });
+  return { purchaseId: p.id, otherPurchaseId: other.id, label: drawn.label, handedBack };
+}
+
+export type SurpriseDecisionDTO = {
+  purchaseId: string;
+  liveRoomItemId: string;
+  itemTitle: string;
+  buyerUsername: string;
+  /** The result the spin is on right now. */
+  current: { label: string; name: string };
+  /** Earlier results this spin landed on and the seller passed on, oldest first. Each can still be chosen. */
+  earlier: Array<{ label: string; name: string }>;
+  /** Items this buyer already stashed from this set: any one can be traded with the current result for a new spin. */
+  tradeOptions: Array<{ purchaseId: string; label: string; name: string }>;
+};
+
+/**
+ * Every spin in the show that is waiting on the seller's Stash / Pass / Trade answer, oldest first.
+ * The host console shows these as a prompt that stays until each one is answered.
+ */
+export async function listSurpriseDecisions(liveRoomId: string): Promise<SurpriseDecisionDTO[]> {
+  const items = await prisma.liveRoomItem.findMany({
+    where: { liveRoomId },
+    select: { id: true, title: true, surpriseSetItems: true },
+  });
+  const surprise = items.filter((i) => surpriseSetItemNames(i.surpriseSetItems) !== null);
+  if (surprise.length === 0) return [];
+  const itemIds = surprise.map((i) => i.id);
+  const titleById = new Map(surprise.map((i) => [i.id, i.title]));
+
+  const open = await prisma.liveItemVariantPurchase.findMany({
+    where: {
+      liveRoomId,
+      liveRoomItemId: { in: itemIds },
+      paymentStatus: "paid",
+      revealDecidedAt: null,
+      revealedLabel: { not: null },
+    },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      liveRoomItemId: true,
+      buyerId: true,
+      revealedLabel: true,
+      revealHeldLabels: true,
+      buyer: { select: { username: true } },
+    },
+  });
+  if (open.length === 0) return [];
+
+  const kept = await prisma.liveItemVariantPurchase.findMany({
+    where: {
+      liveRoomId,
+      liveRoomItemId: { in: itemIds },
+      buyerId: { in: [...new Set(open.map((o) => o.buyerId))] },
+      paymentStatus: "paid",
+      revealDecidedAt: { not: null },
+      revealedLabel: { not: null },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, liveRoomItemId: true, buyerId: true, revealedLabel: true },
+  });
+
+  const entry = (label: string) => ({ label, name: surpriseSetItemNameFromLabel(label) });
+  return open.map((o) => ({
+    purchaseId: o.id,
+    liveRoomItemId: o.liveRoomItemId,
+    itemTitle: titleById.get(o.liveRoomItemId) ?? "Surprise Set",
+    buyerUsername: o.buyer?.username?.trim() || "buyer",
+    current: entry(o.revealedLabel!),
+    earlier: (o.revealHeldLabels ?? []).map(entry),
+    tradeOptions: kept
+      .filter((k) => k.buyerId === o.buyerId && k.liveRoomItemId === o.liveRoomItemId && k.id !== o.id)
+      .map((k) => ({ purchaseId: k.id, ...entry(k.revealedLabel!) })),
+  }));
+}
+
 /**
  * Change the items still in a live set (quantities up or down, add an item, fix a price or weight).
  * Units already drawn keep their label, so no buyer's result can change.
@@ -352,6 +723,17 @@ export async function updateSurpriseSetRemainingItems(args: {
 
   const check = validateSurpriseSetItems(args.rawItems, item.title);
   if (!check.ok) throw new SurpriseSetToolError("INVALID_ITEMS", check.message, 400);
+
+  const openDecisions = await prisma.liveItemVariantPurchase.count({
+    where: { liveRoomItemId: item.id, paymentStatus: "paid", revealHeldLabels: { isEmpty: false } },
+  });
+  if (openDecisions > 0) {
+    throw new SurpriseSetToolError(
+      "DECISIONS_OPEN",
+      "A spin is waiting on Stash / Pass / Trade. Answer it before editing the set.",
+      409,
+    );
+  }
 
   const claimed = (
     await prisma.liveItemVariantPurchase.findMany({

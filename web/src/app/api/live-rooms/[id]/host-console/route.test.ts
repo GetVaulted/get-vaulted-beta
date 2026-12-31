@@ -35,6 +35,7 @@ vi.mock("@/lib/live-loader-debug", () => ({
   safeDecodeRouteSegment: (s: string) => s,
 }));
 vi.mock("@/lib/live-room-recent-sales", () => ({ fetchHostRecentSales: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/lib/surprise-set-host-tools", () => ({ listSurpriseDecisions: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/live-show-seller-summary", () => ({
   fetchLiveShowSellerSummary: vi.fn().mockResolvedValue(null),
   logSellerShowSummaryEvent: vi.fn(),
