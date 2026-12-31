@@ -288,7 +288,7 @@ describe("the Stash / Pass / Trade prompt", () => {
         where: { id: "p1", revealedLabel: "Chase (2 of 3)", revealDecidedAt: null },
         data: expect.objectContaining({ revealedLabel: "Chase (2 of 3)", revealHeldLabels: [], revealDecidedAt: expect.any(Date) }),
       });
-      expect(notify).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: "b1", body: expect.stringContaining("keeping") }));
     });
 
     it("can go back to a result the spin landed on earlier and sends the rest back to the set", async () => {
@@ -332,6 +332,11 @@ describe("the Stash / Pass / Trade prompt", () => {
       expect(draw).toHaveBeenCalledWith(expect.objectContaining({ purchaseId: "p1", respinNumber: 1 }));
       expect(purchaseUpdate).toHaveBeenCalledWith({ where: { id: "p1" }, data: { revealRespinCount: 1 } });
       expect(variantUpdate).not.toHaveBeenCalled();
+      // the buyer is told, never spun again silently
+      expect(notify).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ userId: "b1", title: expect.stringContaining("spinning again"), body: expect.stringMatching(/Chase.*Pack/) }),
+      );
     });
 
     it("keeps every earlier result when the seller passes again", async () => {

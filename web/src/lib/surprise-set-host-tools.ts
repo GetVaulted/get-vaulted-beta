@@ -421,6 +421,12 @@ export async function passSurpriseSpin(args: { liveRoomId: string; purchaseId: s
     revealedLabel: drawn.label,
   });
   await bumpVersions(p.liveRoomId, p.liveRoomItemId);
+  // Never spin again silently: the buyer is told their result was set aside and what the new spin landed on.
+  await notifyBuyerOfChange(
+    p,
+    "The seller is spinning again for you",
+    `“${surpriseSetItemNameFromLabel(current)}” was set aside and your new spin landed on “${surpriseSetItemNameFromLabel(drawn.label)}”. The seller will pick which result you keep.`,
+  );
   console.info("[surprise-set tools] pass", { purchaseId: p.id, passed: current, next: drawn.label });
   return { purchaseId: p.id, passedLabel: current, label: drawn.label, heldLabels: [...held, current] };
 }
@@ -481,13 +487,13 @@ export async function stashSurpriseSpin(args: {
     });
   }
   await bumpVersions(p.liveRoomId, p.liveRoomItemId);
-  if (switching) {
-    await notifyBuyerOfChange(
-      p,
-      "The seller picked your item",
-      `You are keeping “${surpriseSetItemNameFromLabel(chosen)}”. The other result${returned.length === 1 ? "" : "s"} went back in the Surprise Set.`,
-    );
-  }
+  await notifyBuyerOfChange(
+    p,
+    switching ? "The seller picked your item" : "Your Surprise Set item is locked in",
+    switching
+      ? `You are keeping “${surpriseSetItemNameFromLabel(chosen)}”. The other result${returned.length === 1 ? "" : "s"} went back in the Surprise Set.`
+      : `You are keeping “${surpriseSetItemNameFromLabel(chosen)}”.`,
+  );
   console.info("[surprise-set tools] stash", { purchaseId: p.id, chosen, returned });
   return { purchaseId: p.id, label: chosen, returnedLabels: returned };
 }
